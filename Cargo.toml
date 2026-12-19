@@ -2,8 +2,11 @@
 name = "euv-gta"
 version = "0.1.1"
 edition = "2024"
+license = "MIT"
+readme = "README.md"
 publish = false
 autotests = false
+exclude = ["AGENTS.md", ".github/", ".githooks/", "scripts/", "tests/"]
 description = "AAA GTA-scale open-world 3D coastal metropolis action sandbox built with euv"
 
 [lib]
