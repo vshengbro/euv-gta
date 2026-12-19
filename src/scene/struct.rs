@@ -81,4 +81,5 @@ pub struct ViceScene {
     pub(crate) last_stats: RenderStats,
     #[get(type(copy))]
     pub(crate) last_vp: [f32; 2],
+    pub(crate) safe_area_signal: Option<Signal<SafeAreaInsets>>,
 }

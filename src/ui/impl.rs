@@ -62,12 +62,12 @@ impl GtaHudRenderer {
             Self::draw_speedometer(ctx, v, w, h);
         }
         if let Some(mission) = snap.get_active_mission() {
-            Self::draw_mission_banner(ctx, mission, w);
+            Self::draw_mission_banner(ctx, mission, w, snap.get_safe_top());
         }
         if snap.get_profile().get_busted_progress() > 0.05 {
             let bw: f32 = 360.0;
             let bx: f32 = (w - bw) * 0.5;
-            let by: f32 = 124.0;
+            let by: f32 = snap.get_safe_top() + 124.0;
             ctx.fill_rect(Rect::new(bx, by, bw, 34.0), Color::rgba(24, 16, 46, 232));
             ctx.fill_rect(
                 Rect::new(
@@ -127,7 +127,7 @@ impl GtaHudRenderer {
         if !snap.get_toast_text().is_empty() {
             let tw: f32 = 460.0;
             let tx: f32 = (w - tw) * 0.5;
-            let ty: f32 = 82.0;
+            let ty: f32 = snap.get_safe_top() + 82.0;
             ctx.fill_rect(Rect::new(tx, ty, tw, 32.0), Color::rgba(22, 12, 36, 224));
             ctx.draw_text(
                 Point::new(tx + 14.0, ty + 8.0),
@@ -590,7 +590,7 @@ impl GtaHudRenderer {
     ) {
         let pw: f32 = 278.0;
         let px: f32 = snap.get_vp_w() - pw - 18.0;
-        let py: f32 = 16.0;
+        let py: f32 = snap.get_safe_top() + 16.0;
         ctx.fill_rect(Rect::new(px, py, pw, 166.0), Color::rgba(14, 18, 34, 220));
         let w_state: WantedState = snap.get_wanted();
         let stars: u8 = w_state.get_stars();
@@ -780,10 +780,16 @@ impl GtaHudRenderer {
     /// - `&mut GameRenderContext<'_>` - Active render context.
     /// - `ActiveMission` - Active mission data.
     /// - `f32` - Viewport width.
-    fn draw_mission_banner(ctx: &mut GameRenderContext<'_>, m: ActiveMission, vp_w: f32) {
+    fn draw_mission_banner(
+        ctx: &mut GameRenderContext<'_>,
+        m: ActiveMission,
+        vp_w: f32,
+        safe_top: f32,
+    ) {
         let bw: f32 = 460.0;
         let bx: f32 = (vp_w - bw) * 0.5;
-        ctx.fill_rect(Rect::new(bx, 16.0, bw, 56.0), Color::rgba(20, 12, 38, 224));
+        let by: f32 = safe_top + 16.0;
+        ctx.fill_rect(Rect::new(bx, by, bw, 56.0), Color::rgba(20, 12, 38, 224));
         let title_line: String = format!(
             "{}  ({}/{})  {:.0}s",
             m.get_title(),
@@ -792,13 +798,13 @@ impl GtaHudRenderer {
             m.get_time_left()
         );
         ctx.draw_text(
-            Point::new(bx + 14.0, 22.0),
+            Point::new(bx + 14.0, by + 6.0),
             title_line,
             14.0,
             Color::rgba(255, 86, 198, 255),
         );
         ctx.draw_text(
-            Point::new(bx + 14.0, 44.0),
+            Point::new(bx + 14.0, by + 28.0),
             m.get_objective().to_string(),
             12.0,
             Color::rgba(240, 245, 255, 240),
@@ -814,8 +820,9 @@ impl GtaHudRenderer {
     fn draw_debug_telemetry(ctx: &mut GameRenderContext<'_>, snap: &HudSnapshot) {
         let st: RenderStats = snap.get_stats();
         let p: [f32; 3] = snap.get_player_pos();
+        let ry: f32 = snap.get_safe_top() + 16.0;
         ctx.fill_rect(
-            Rect::new(16.0, 16.0, 340.0, 86.0),
+            Rect::new(16.0, ry, 340.0, 86.0),
             Color::rgba(10, 16, 26, 210),
         );
         let l1: String = format!(
@@ -831,19 +838,19 @@ impl GtaHudRenderer {
         );
         let l3: String = format!("XYZ: {:.1}, {:.1}, {:.1}", p[0], p[1], p[2]);
         ctx.draw_text(
-            Point::new(26.0, 24.0),
+            Point::new(26.0, ry + 8.0),
             l1,
             12.0,
             Color::rgba(72, 245, 142, 255),
         );
         ctx.draw_text(
-            Point::new(26.0, 44.0),
+            Point::new(26.0, ry + 28.0),
             l2,
             12.0,
             Color::rgba(72, 230, 255, 255),
         );
         ctx.draw_text(
-            Point::new(26.0, 64.0),
+            Point::new(26.0, ry + 48.0),
             l3,
             12.0,
             Color::rgba(240, 240, 250, 242),

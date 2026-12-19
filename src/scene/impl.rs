@@ -62,7 +62,44 @@ impl ViceScene {
             toast_timer: 6.0,
             last_stats: RenderStats::new(0, 0, 0, 0),
             last_vp: [1280.0, 720.0],
+            safe_area_signal: None,
         }
+    }
+
+    /// Binds the live OS or browser safe-area signal so top HUD elements avoid system status bars.
+    ///
+    /// # Arguments
+    ///
+    /// - `Signal<SafeAreaInsets>` - Live signal from `App::safe_area_signal()`.
+    pub fn bind_safe_area_signal(&mut self, sig: Signal<SafeAreaInsets>) {
+        self.set_safe_area_signal(Some(sig));
+    }
+
+    /// Computes effective top safe-area inset in logical points, applying mobile minimums when OS reports zero.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Viewport width in logical points.
+    /// - `f32` - Viewport height in logical points.
+    ///
+    /// # Returns
+    ///
+    /// - `f32` - Sanitized top inset clamped to 16% of viewport height.
+    pub fn effective_safe_top(&self, vp_w: f32, vp_h: f32) -> f32 {
+        let live: f32 = self
+            .safe_area_signal
+            .as_ref()
+            .map(|sig: &Signal<SafeAreaInsets>| sig.get_untracked().get_top())
+            .filter(|v: &f32| v.is_finite() && *v > 0.0)
+            .unwrap_or(0.0);
+        let floor: f32 = if vp_h > vp_w && vp_w < 920.0 {
+            48.0
+        } else if vp_w >= vp_h && vp_h < 540.0 {
+            28.0
+        } else {
+            0.0
+        };
+        live.max(floor).min((vp_h.max(240.0) * 0.16).max(0.0))
     }
 
     /// Launches active gameplay from the Main Lobby at the chosen district, protagonist, and weather.
@@ -1513,10 +1550,12 @@ impl GameScene for ViceScene {
             String::new()
         };
         let district_name: &'static str = self.get_city().district_at(pp[0], pp[2]).name();
+        let safe_top: f32 = self.effective_safe_top(vp_w, vp_h);
         let snap: HudSnapshot = HudSnapshot {
             phase: self.get_phase(),
             vp_w,
             vp_h,
+            safe_top,
             player_pos: pp,
             player_yaw: self.get_player_yaw(),
             health: self.get_player_health(),

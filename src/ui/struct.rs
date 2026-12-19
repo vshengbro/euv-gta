@@ -10,6 +10,8 @@ pub struct HudSnapshot {
     #[get(type(copy))]
     pub(crate) vp_h: f32,
     #[get(type(copy))]
+    pub(crate) safe_top: f32,
+    #[get(type(copy))]
     pub(crate) player_pos: [f32; 3],
     #[get(type(copy))]
     pub(crate) player_yaw: f32,

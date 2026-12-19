@@ -168,6 +168,8 @@ fn web_sync_canvas_viewport(win: &Window, canvas: &HtmlCanvasElement) {
             && let Some(app) = guard.as_mut()
         {
             app.set_exact_physical_viewport(phys_w, phys_h, dpr);
+            let measured: SafeAreaInsets = WebPlatform::query_safe_area_insets();
+            app.get_context().get_safe_area().set(measured);
         }
     });
 }
@@ -217,7 +219,9 @@ pub fn euv_gta_web_boot() {
     let Ok(mut app) = App::new(config) else {
         return;
     };
-    let host: GameEngineHost = GameEngineHost::new(ViceScene::create(false), FIXED_STEP_SECS);
+    let mut scene: ViceScene = ViceScene::create(false);
+    scene.bind_safe_area_signal(app.safe_area_signal());
+    let host: GameEngineHost = GameEngineHost::new(scene, FIXED_STEP_SECS);
     app.attach_game_host(host.clone());
     let viewport_style: Style = style! {
         Width::Size(Length::Percent(100.0))

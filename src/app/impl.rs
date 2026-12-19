@@ -47,8 +47,9 @@ impl EuvGtaApp {
             App::new(config)?
         };
         app.set_fps_limit(None);
-        let host: GameEngineHost =
-            GameEngineHost::new(ViceScene::create(headless), FIXED_STEP_SECS);
+        let mut scene: ViceScene = ViceScene::create(headless);
+        scene.bind_safe_area_signal(app.safe_area_signal());
+        let host: GameEngineHost = GameEngineHost::new(scene, FIXED_STEP_SECS);
         app.attach_game_host(host.clone());
         let viewport_style: Style = style! {
             Width::Size(Length::Percent(100.0))
@@ -94,7 +95,9 @@ impl EuvGtaApp {
         ));
         let mut app: App = App::with_platform(config, backend)?;
         app.set_fps_limit(None);
-        let host: GameEngineHost = GameEngineHost::new(ViceScene::create(false), FIXED_STEP_SECS);
+        let mut scene: ViceScene = ViceScene::create(false);
+        scene.bind_safe_area_signal(app.safe_area_signal());
+        let host: GameEngineHost = GameEngineHost::new(scene, FIXED_STEP_SECS);
         app.attach_game_host(host.clone());
         let viewport_style: Style = style! {
             Width::Size(Length::Percent(100.0))
