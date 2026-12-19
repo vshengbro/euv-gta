@@ -491,32 +491,32 @@ jobs:
           path: euv-gta/dist/release-assets-ios-arm64/EuvGTA-${{ needs.setup.outputs.version }}-ios-arm64.tar.gz
           if-no-files-found: error
 
-      - name: build and archive release ios-sim-arm64 library
+      - name: build and archive release ios simulator app
         run: |
           set -euo pipefail
           VERSION="${{ needs.setup.outputs.version }}"
-          export EUV_BUILD_VERSION="${VERSION}"
-          TARGET="aarch64-apple-ios-sim"
-          STAGE_DIR="dist/ios-sim-arm64"
-          OUT_ASSETS="dist/release-assets-ios-sim-arm64"
-          ASSET_NAME="EuvGTA-${VERSION}-ios-sim-arm64.tar.gz"
-          (cd euv-gta && cargo build --release --target "${TARGET}" --lib)
-          mkdir -p "euv-gta/${STAGE_DIR}" "euv-gta/${OUT_ASSETS}"
-          cp "euv-gta/target/${TARGET}/release/libeuv_gta.rlib" "euv-gta/${STAGE_DIR}/"
-          if [ -f "euv-gta/README.md" ]; then
-            cp "euv-gta/README.md" "euv-gta/${STAGE_DIR}/README.md"
-          fi
-          printf '%s' "$VERSION" > "euv-gta/${STAGE_DIR}/VERSION"
-          tar -czf "euv-gta/${OUT_ASSETS}/${ASSET_NAME}" -C "euv-gta/${STAGE_DIR}" .
-          test -s "euv-gta/${OUT_ASSETS}/${ASSET_NAME}"
-          ls -lh "euv-gta/${OUT_ASSETS}/${ASSET_NAME}"
-          rm -rf "euv-gta/target/${TARGET}" "euv-gta/${STAGE_DIR}"
+          OUT_ASSETS="euv-gta/dist/release-assets-ios-sim"
+          ASSET_NAME="EuvGTA-${VERSION}-ios-sim.tar.gz"
+          mkdir -p "${OUT_ASSETS}"
+          python3 euv-gta/scripts/ci/build_ios_sim.py \
+            --euv-dir euv \
+            --app-dir euv-gta \
+            --package euv-gta \
+            --crate-name euv_gta \
+            --app-name EuvGTA \
+            --app-type EuvGtaApp \
+            --bundle-id dev.euv.gta \
+            --version "${VERSION}" \
+            --out-archive "${OUT_ASSETS}/${ASSET_NAME}" \
+            --icon-rgb "236,72,153"
+          test -s "${OUT_ASSETS}/${ASSET_NAME}"
+          ls -lh "${OUT_ASSETS}/${ASSET_NAME}"
 
-      - name: upload ios-sim-arm64 release asset
+      - name: upload ios-sim release asset
         uses: actions/upload-artifact@v4
         with:
-          name: release-asset-ios-sim-arm64
-          path: euv-gta/dist/release-assets-ios-sim-arm64/EuvGTA-${{ needs.setup.outputs.version }}-ios-sim-arm64.tar.gz
+          name: release-asset-ios-sim
+          path: euv-gta/dist/release-assets-ios-sim/EuvGTA-${{ needs.setup.outputs.version }}-ios-sim.tar.gz
           if-no-files-found: error
 
       - name: build and archive release ios-sim-x86_64 library
@@ -655,31 +655,40 @@ jobs:
           lane: release-android-${{ matrix.abi }}-${{ matrix.target }}-release
           workspace: euv-gta
 
-      - name: build and archive release android library
+      - name: build and sign android release apk
+        env:
+          EUV_ANDROID_KEYSTORE_BASE64: ${{ secrets.EUV_ANDROID_KEYSTORE_BASE64 }}
+          EUV_ANDROID_KEYSTORE_PASS: ${{ secrets.EUV_ANDROID_KEYSTORE_PASS }}
+          EUV_ANDROID_KEY_PASS: ${{ secrets.EUV_ANDROID_KEY_PASS }}
+          EUV_ANDROID_KEY_ALIAS: ${{ secrets.EUV_ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
           VERSION="${{ needs.setup.outputs.version }}"
-          export EUV_BUILD_VERSION="${VERSION}"
-          TARGET="${{ matrix.target }}"
-          STAGE_DIR="dist/android-${{ matrix.asset_suffix }}"
-          OUT_ASSETS="dist/release-assets"
-          ASSET_NAME="EuvGTA-${VERSION}-android-${{ matrix.asset_suffix }}.tar.gz"
-          (cd euv-gta && cargo build --release --target "${TARGET}" --lib)
-          mkdir -p "euv-gta/${STAGE_DIR}" "euv-gta/${OUT_ASSETS}"
-          cp "euv-gta/target/${TARGET}/release/libeuv_gta.so" "euv-gta/${STAGE_DIR}/"
-          if [ -f "euv-gta/README.md" ]; then
-            cp "euv-gta/README.md" "euv-gta/${STAGE_DIR}/README.md"
-          fi
-          printf '%s' "$VERSION" > "euv-gta/${STAGE_DIR}/VERSION"
-          tar -czf "euv-gta/${OUT_ASSETS}/${ASSET_NAME}" -C "euv-gta/${STAGE_DIR}" .
-          test -s "euv-gta/${OUT_ASSETS}/${ASSET_NAME}"
-          ls -lh "euv-gta/${OUT_ASSETS}/${ASSET_NAME}"
+          OUT_ASSETS="euv-gta/dist/release-assets"
+          ASSET_NAME="EuvGTA-${VERSION}-android-${{ matrix.asset_suffix }}.apk"
+          mkdir -p "${OUT_ASSETS}"
+          python3 euv-gta/scripts/ci/build_android_apk.py \
+            --euv-dir euv \
+            --app-dir euv-gta \
+            --package euv-gta \
+            --crate-name euv_gta \
+            --app-name EuvGTA \
+            --app-type EuvGtaApp \
+            --bundle-id dev.euv.gta \
+            --abi "${{ matrix.abi }}" \
+            --target "${{ matrix.target }}" \
+            --clang-prefix "${{ matrix.clang_prefix }}" \
+            --version "${VERSION}" \
+            --out-apk "${OUT_ASSETS}/${ASSET_NAME}" \
+            --icon-rgb "236,72,153"
+          test -s "${OUT_ASSETS}/${ASSET_NAME}"
+          ls -lh "${OUT_ASSETS}/${ASSET_NAME}"
 
       - name: upload android release asset
         uses: actions/upload-artifact@v4
         with:
           name: release-asset-android-${{ matrix.asset_suffix }}
-          path: euv-gta/dist/release-assets/EuvGTA-${{ needs.setup.outputs.version }}-android-${{ matrix.asset_suffix }}.tar.gz
+          path: euv-gta/dist/release-assets/EuvGTA-${{ needs.setup.outputs.version }}-android-${{ matrix.asset_suffix }}.apk
           if-no-files-found: error
 
   release:
@@ -740,11 +749,11 @@ jobs:
           MACOS_X86_64_ASSET="euv-gta-${VERSION}-macos-x86_64.tar.gz"
           WASM_ASSET="euv-gta-${VERSION}-web-wasm.tar.gz"
           IOS_ARM64_ASSET="EuvGTA-${VERSION}-ios-arm64.tar.gz"
-          IOS_SIM_ARM64_ASSET="EuvGTA-${VERSION}-ios-sim-arm64.tar.gz"
+          IOS_SIM_ARM64_ASSET="EuvGTA-${VERSION}-ios-sim.tar.gz"
           IOS_SIM_X86_64_ASSET="EuvGTA-${VERSION}-ios-sim-x86_64.tar.gz"
-          ANDROID_ARM64_ASSET="EuvGTA-${VERSION}-android-arm64.tar.gz"
-          ANDROID_ARMV7_ASSET="EuvGTA-${VERSION}-android-armeabi-v7a.tar.gz"
-          ANDROID_X86_64_ASSET="EuvGTA-${VERSION}-android-x86_64.tar.gz"
+          ANDROID_ARM64_ASSET="EuvGTA-${VERSION}-android-arm64.apk"
+          ANDROID_ARMV7_ASSET="EuvGTA-${VERSION}-android-armeabi-v7a.apk"
+          ANDROID_X86_64_ASSET="EuvGTA-${VERSION}-android-x86_64.apk"
           SRC_ASSET="euv-gta-${VERSION}.tar.gz"
           CHECKSUMS_ASSET="SHA256SUMS.txt"
           EXPECTED_ASSETS=(
@@ -788,10 +797,10 @@ jobs:
             printf '### Multi-Platform Installers & Client Packages\n\n'
             printf '| Platform | Architecture | Package | Download |\n'
             printf '| --- | --- | --- | --- |\n'
-            printf '| Android Native Library | `arm64-v8a` | `%s` | [Download Library](%s/%s) |\n' "$ANDROID_ARM64_ASSET" "$BASE_URL" "$ANDROID_ARM64_ASSET"
-            printf '| Android Native Library | `armeabi-v7a` | `%s` | [Download Library](%s/%s) |\n' "$ANDROID_ARMV7_ASSET" "$BASE_URL" "$ANDROID_ARMV7_ASSET"
-            printf '| Android Native Library | `x86_64` | `%s` | [Download Library](%s/%s) |\n' "$ANDROID_X86_64_ASSET" "$BASE_URL" "$ANDROID_X86_64_ASSET"
-            printf '| iOS / iPadOS Simulator Library | `arm64` | `%s` | [Download Library](%s/%s) |\n' "$IOS_SIM_ARM64_ASSET" "$BASE_URL" "$IOS_SIM_ARM64_ASSET"
+            printf '| Android | `arm64-v8a` | `%s` | [Download APK](%s/%s) |\n' "$ANDROID_ARM64_ASSET" "$BASE_URL" "$ANDROID_ARM64_ASSET"
+            printf '| Android | `armeabi-v7a` | `%s` | [Download APK](%s/%s) |\n' "$ANDROID_ARMV7_ASSET" "$BASE_URL" "$ANDROID_ARMV7_ASSET"
+            printf '| Android | `x86_64` | `%s` | [Download APK](%s/%s) |\n' "$ANDROID_X86_64_ASSET" "$BASE_URL" "$ANDROID_X86_64_ASSET"
+            printf '| iOS / iPadOS Simulator | `arm64` | `%s` | [Download Simulator .app](%s/%s) |\n' "$IOS_SIM_ARM64_ASSET" "$BASE_URL" "$IOS_SIM_ARM64_ASSET"
             printf '| iOS / iPadOS Device Library | `arm64` | `%s` | [Download Library](%s/%s) |\n' "$IOS_ARM64_ASSET" "$BASE_URL" "$IOS_ARM64_ASSET"
             printf '| iOS / iPadOS Simulator Library | `x86_64` | `%s` | [Download Library](%s/%s) |\n' "$IOS_SIM_X86_64_ASSET" "$BASE_URL" "$IOS_SIM_X86_64_ASSET"
             printf '| macOS Installer (Apple Silicon) | `arm64` | `%s` | [Download DMG](%s/%s) |\n' "$MACOS_ARM64_DMG_ASSET" "$BASE_URL" "$MACOS_ARM64_DMG_ASSET"
@@ -808,9 +817,7 @@ jobs:
             printf '| Linux Portable | `aarch64` | `%s` | [Download tar.gz](%s/%s) |\n' "$LINUX_ARM64_ASSET" "$BASE_URL" "$LINUX_ARM64_ASSET"
             printf '| WebAssembly | `wasm32` | `%s` | [Download Web WASM](%s/%s) |\n' "$WASM_ASSET" "$BASE_URL" "$WASM_ASSET"
             printf '| Source Archive | `src` | `%s` | [Download Source](%s/%s) |\n' "$SRC_ASSET" "$BASE_URL" "$SRC_ASSET"
-            printf '| SHA-256 Checksums | `all` | `%s` | [Download SHA256SUMS](%s/%s) |\n\n' "$CHECKSUMS_ASSET" "$BASE_URL" "$CHECKSUMS_ASSET"
-            printf '### Notes\n\n'
-            printf -- '- Android APK and iOS Simulator `.app` bundles are not included because the built-in `euv-cli` mobile host templates currently hardcode `euv-example::ShowcaseState`; native Android `.so` and iOS `.rlib` libraries are provided instead.\n'
+            printf '| SHA-256 Checksums | `all` | `%s` | [Download SHA256SUMS](%s/%s) |\n' "$CHECKSUMS_ASSET" "$BASE_URL" "$CHECKSUMS_ASSET"
           } > "$NOTES_FILE"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$TAG" = "v$VERSION"

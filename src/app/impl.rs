@@ -65,6 +65,47 @@ impl EuvGtaApp {
         Ok(())
     }
 
+    /// Creates an embedded mobile `App` backed by a simulated host `PlatformKind` for Android/iOS bridges.
+    ///
+    /// # Arguments
+    ///
+    /// - `PlatformKind` - Target mobile host platform kind.
+    /// - `RenderMode` - Requested rendering pipeline mode.
+    ///
+    /// # Returns
+    ///
+    /// - `Result<App, PlatformError>` - Configured application runtime ready for surface attachment.
+    pub fn create_mobile_app(
+        platform: PlatformKind,
+        mode: RenderMode,
+    ) -> Result<App, PlatformError> {
+        let mut config: AppConfig = Self::build_config(false);
+        if mode == RenderMode::Software {
+            config.get_mut_window().set_render(RenderConfig::software());
+        } else {
+            config
+                .get_mut_window()
+                .set_render(RenderConfig::hardware_direct());
+        }
+        let backend: Box<dyn PlatformBackend> = Box::new(HeadlessPlatform::emulating(
+            platform,
+            1.0,
+            SafeAreaInsets::default(),
+        ));
+        let mut app: App = App::with_platform(config, backend)?;
+        app.set_fps_limit(None);
+        let host: GameEngineHost = GameEngineHost::new(ViceScene::create(false), FIXED_STEP_SECS);
+        app.attach_game_host(host.clone());
+        let viewport_style: Style = style! {
+            Width::Size(Length::Percent(100.0))
+            Height::Size(Length::Percent(100.0))
+            Flex::Grow(FlexFactor::One)
+            Paint::Background(Color::rgb(12, 10, 22))
+        };
+        app.mount(move || host.mount_viewport(viewport_style));
+        Ok(app)
+    }
+
     /// CLI entrypoint invoked by `main.rs`, parsing `--headless` and reporting errors.
     pub fn run_cli() {
         let headless: bool = args().any(|arg: String| arg == HEADLESS_FLAG);
