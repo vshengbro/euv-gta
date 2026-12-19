@@ -246,8 +246,10 @@ impl GpuCityRenderer {
             || is_night != self.get_cached_lights_night()
             || light_dist_sq > LIGHT_REFRESH_DIST_SQ
             || light_cd == 0;
+        let is_mobile_vp: bool =
+            cfg!(any(target_os = "ios", target_os = "android")) || vp_w.min(vp_h) < 600.0;
         if refresh_lights {
-            let fresh_lights: Vec<GpuPackedLocalLight> = collect_city_local_lights(
+            let mut fresh_lights: Vec<GpuPackedLocalLight> = collect_city_local_lights(
                 city,
                 vehicles,
                 combat,
@@ -256,6 +258,9 @@ impl GpuCityRenderer {
                 params.get_player_pos(),
                 params.get_time_of_day(),
             );
+            if is_mobile_vp && fresh_lights.len() > MOBILE_MAX_LOCAL_LIGHTS {
+                fresh_lights.truncate(MOBILE_MAX_LOCAL_LIGHTS);
+            }
             self.set_cached_lights(fresh_lights);
             self.set_cached_lights_eye(eye);
             self.set_cached_lights_night(is_night);
@@ -352,7 +357,12 @@ impl GpuCityRenderer {
             b.set_lod_level(0);
             frame_batches.push(b);
         }
-        let bldg_cull_sq: f32 = BLDG_CULL_DIST * BLDG_CULL_DIST;
+        let bldg_cull: f32 = if is_mobile_vp {
+            MOBILE_BLDG_CULL_DIST
+        } else {
+            BLDG_CULL_DIST
+        };
+        let bldg_cull_sq: f32 = bldg_cull * bldg_cull;
         for bldg in city.get_buildings() {
             let bp: [f32; 3] = bldg.get_pos();
             let d2: f32 = (bp[0] - eye[0]).powi(2) + (bp[2] - eye[2]).powi(2);
@@ -374,7 +384,12 @@ impl GpuCityRenderer {
                 &mut tri_count,
             );
         }
-        let prop_cull_sq: f32 = PROP_CULL_DIST * PROP_CULL_DIST;
+        let prop_cull: f32 = if is_mobile_vp {
+            MOBILE_PROP_CULL_DIST
+        } else {
+            PROP_CULL_DIST
+        };
+        let prop_cull_sq: f32 = prop_cull * prop_cull;
         for prop in city.get_props() {
             let pp: [f32; 3] = prop.get_pos();
             let d2: f32 = (pp[0] - eye[0]).powi(2) + (pp[2] - eye[2]).powi(2);
@@ -394,7 +409,12 @@ impl GpuCityRenderer {
                 &mut tri_count,
             );
         }
-        let sp_cull_sq: f32 = STREET_PROP_CULL_DIST * STREET_PROP_CULL_DIST;
+        let sp_cull: f32 = if is_mobile_vp {
+            MOBILE_STREET_PROP_CULL_DIST
+        } else {
+            STREET_PROP_CULL_DIST
+        };
+        let sp_cull_sq: f32 = sp_cull * sp_cull;
         for sp in world.get_street_props() {
             let p: [f32; 3] = sp.get_pos();
             let d2: f32 = (p[0] - eye[0]).powi(2) + (p[2] - eye[2]).powi(2);
@@ -420,8 +440,18 @@ impl GpuCityRenderer {
                 &mut tri_count,
             );
         }
-        let veh_cull_sq: f32 = VEHICLE_CULL_DIST * VEHICLE_CULL_DIST;
-        let veh_wheel_lod_sq: f32 = VEHICLE_WHEEL_LOD_DIST * VEHICLE_WHEEL_LOD_DIST;
+        let veh_cull: f32 = if is_mobile_vp {
+            MOBILE_VEHICLE_CULL_DIST
+        } else {
+            VEHICLE_CULL_DIST
+        };
+        let veh_wheel_lod: f32 = if is_mobile_vp {
+            MOBILE_VEHICLE_WHEEL_LOD_DIST
+        } else {
+            VEHICLE_WHEEL_LOD_DIST
+        };
+        let veh_cull_sq: f32 = veh_cull * veh_cull;
+        let veh_wheel_lod_sq: f32 = veh_wheel_lod * veh_wheel_lod;
         for v in vehicles.get_vehicles() {
             let vp: [f32; 3] = v.get_pos();
             let d2: f32 = (vp[0] - eye[0]).powi(2) + (vp[2] - eye[2]).powi(2);
@@ -437,8 +467,18 @@ impl GpuCityRenderer {
                 &mut tri_count,
             );
         }
-        let npc_cull_sq: f32 = NPC_CULL_DIST * NPC_CULL_DIST;
-        let npc_rig_lod_sq: f32 = NPC_FULL_RIG_LOD_DIST * NPC_FULL_RIG_LOD_DIST;
+        let npc_cull: f32 = if is_mobile_vp {
+            MOBILE_NPC_CULL_DIST
+        } else {
+            NPC_CULL_DIST
+        };
+        let npc_rig_lod: f32 = if is_mobile_vp {
+            MOBILE_NPC_CULL_DIST
+        } else {
+            NPC_FULL_RIG_LOD_DIST
+        };
+        let npc_cull_sq: f32 = npc_cull * npc_cull;
+        let npc_rig_lod_sq: f32 = npc_rig_lod * npc_rig_lod;
         for p in npcs.get_peds() {
             if !p.get_alive() && p.get_ragdoll_timer() <= 0.0 {
                 continue;

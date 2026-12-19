@@ -995,17 +995,17 @@ def build_speedboat_glb():
 
 
 def build_palm_tree_glb():
-    """Models a realistic coastal royal palm tree grounded flush at z=0 with arched curved fronds."""
+    """Models a mobile-friendly coastal royal palm tree grounded flush at z=0 with arched fronds."""
     clear_scene()
     m = get_std_materials()
     mats = [m["palm_bark"], m["palm_frond"]]
     bm = bmesh.new()
     # Grounded root collar flush at z=0.0 (no sunken geometry)
-    add_cyl(bm, (0.0, 0.0, 0.22), 0.42, 0.34, 0.44, segs=12, mat_idx=0)
+    add_cyl(bm, (0.0, 0.0, 0.22), 0.42, 0.34, 0.44, segs=8, mat_idx=0)
     cx, cy, cz = 0.0, 0.0, 0.40
-    for i in range(11):
-        t0 = i / 11.0
-        t1 = (i + 1) / 11.0
+    for i in range(7):
+        t0 = i / 7.0
+        t1 = (i + 1) / 7.0
         r0 = 0.31 * (1.0 - t0 * 0.48)
         r1 = 0.31 * (1.0 - t1 * 0.48)
         nx = math.sin(t1 * 1.15) * 0.82
@@ -1018,31 +1018,28 @@ def build_palm_tree_glb():
         mid = ((cx + nx) * 0.5, (cy + ny) * 0.5, (cz + nz) * 0.5)
         tilt_y = math.atan2(dx, dz)
         tilt_x = -math.atan2(dy, dz)
-        add_cyl(bm, mid, r0, r1, seg_len * 1.06, segs=12, mat_idx=0, rot_euler=(tilt_x, tilt_y, 0.0))
-        # Subtle bark growth ring lip
-        add_cyl(bm, (nx, ny, nz), r1 * 1.08, r1 * 0.98, 0.09, segs=12, mat_idx=0, rot_euler=(tilt_x, tilt_y, 0.0))
+        add_cyl(bm, mid, r0, r1, seg_len * 1.06, segs=8, mat_idx=0, rot_euler=(tilt_x, tilt_y, 0.0))
         cx, cy, cz = nx, ny, nz
-    for k in range(6):
-        a = k * (math.tau / 6.0)
-        add_sphere(bm, (cx + math.cos(a) * 0.24, cy + math.sin(a) * 0.24, cz - 0.24), (0.14, 0.14, 0.18), 8, 6, mat_idx=0)
-    for k in range(14):
-        ang = k * (math.tau / 14.0) + (0.18 if k % 2 else 0.0)
-        pitch_base = 0.30 if k % 2 == 0 else 0.60
+    for k in range(4):
+        a = k * (math.tau / 4.0)
+        add_sphere(bm, (cx + math.cos(a) * 0.24, cy + math.sin(a) * 0.24, cz - 0.24), (0.14, 0.14, 0.18), 6, 4, mat_idx=0)
+    for k in range(10):
+        ang = k * (math.tau / 10.0) + (0.22 if k % 2 else 0.0)
+        pitch_base = 0.32 if k % 2 == 0 else 0.62
         fx, fy, fz = cx, cy, cz
-        for seg in range(5):
-            seg_len = 0.82
-            pitch = pitch_base - seg * 0.29
+        for seg in range(3):
+            seg_len = 1.28
+            pitch = pitch_base - seg * 0.42
             dx = math.cos(ang) * math.cos(pitch) * seg_len
             dy = math.sin(ang) * math.cos(pitch) * seg_len
             dz = math.sin(pitch) * seg_len
-            w = 0.66 * (1.0 - seg * 0.17)
+            w = 0.72 * (1.0 - seg * 0.24)
             add_box(
                 bm,
                 (fx + dx * 0.5, fy + dy * 0.5, fz + dz * 0.5),
-                (seg_len * 1.06, w, 0.045),
+                (seg_len * 1.05, w, 0.045),
                 mat_idx=1,
                 rot_euler=(0.0, -pitch, ang),
-                bevel_width=0.01,
             )
             fx += dx
             fy += dy
