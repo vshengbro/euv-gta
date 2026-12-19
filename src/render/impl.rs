@@ -31,6 +31,12 @@ impl GpuCityRenderer {
             pending_mip_uploads,
             prev_view_proj: identity_mat4(),
             last_view_proj: identity_mat4(),
+            color_cache: HashMap::with_capacity(64),
+            cached_lights: Vec::with_capacity(MAX_GPU_LOCAL_LIGHTS),
+            cached_lights_eye: [0.0; 3],
+            cached_lights_night: false,
+            cached_lights_valid: false,
+            light_refresh_cd: 0,
         }
     }
 
@@ -207,8 +213,7 @@ impl GpuCityRenderer {
         let scale: f32 = ctx.scale_factor();
         let vp_w: f32 = params.get_vp_w();
         let vp_h: f32 = params.get_vp_h();
-        let target_w: u32 = ((vp_w * scale).round() as u32).clamp(64, 16384);
-        let target_h: u32 = ((vp_h * scale).round() as u32).clamp(64, 16384);
+        let (target_w, target_h): (u32, u32) = resolve_render_target_dims(vp_w, vp_h, scale);
         let aspect: f32 = (target_w as f32 / target_h.max(1) as f32).max(0.1);
         let view_proj: [f32; 16] = build_view_proj(
             eye,
@@ -218,6 +223,7 @@ impl GpuCityRenderer {
             RENDER_NEAR_PLANE,
             2400.0,
         );
+        let planes: [[f32; 4]; 6] = extract_frustum_planes(&view_proj);
         let prev_vp: [f32; 16] = self.get_prev_view_proj();
         self.set_prev_view_proj(view_proj);
         self.set_last_view_proj(view_proj);
@@ -226,16 +232,37 @@ impl GpuCityRenderer {
             params.get_weather(),
             params.get_lightning_flash(),
         );
-        let local_lights: Vec<GpuPackedLocalLight> = collect_city_local_lights(
-            city,
-            vehicles,
-            combat,
-            vfx,
-            eye,
-            params.get_player_pos(),
-            params.get_time_of_day(),
-        );
-        let light_count: usize = local_lights.len();
+        let is_night: bool = !(0.24..=0.69).contains(&params.get_time_of_day());
+        let ldx: f32 = eye[0] - self.get_cached_lights_eye()[0];
+        let ldy: f32 = eye[1] - self.get_cached_lights_eye()[1];
+        let ldz: f32 = eye[2] - self.get_cached_lights_eye()[2];
+        let light_dist_sq: f32 = ldx * ldx + ldy * ldy + ldz * ldz;
+        let light_cd: u8 = self.get_light_refresh_cd().saturating_sub(1);
+        self.set_light_refresh_cd(light_cd);
+        let transient_flash: bool =
+            vfx.get_explosion_flash() > 0.01 || combat.get_muzzle_flash() > 0.01;
+        let refresh_lights: bool = !self.get_cached_lights_valid()
+            || transient_flash
+            || is_night != self.get_cached_lights_night()
+            || light_dist_sq > LIGHT_REFRESH_DIST_SQ
+            || light_cd == 0;
+        if refresh_lights {
+            let fresh_lights: Vec<GpuPackedLocalLight> = collect_city_local_lights(
+                city,
+                vehicles,
+                combat,
+                vfx,
+                eye,
+                params.get_player_pos(),
+                params.get_time_of_day(),
+            );
+            self.set_cached_lights(fresh_lights);
+            self.set_cached_lights_eye(eye);
+            self.set_cached_lights_night(is_night);
+            self.set_cached_lights_valid(true);
+            self.set_light_refresh_cd(LIGHT_REFRESH_INTERVAL);
+        }
+        let light_count: usize = self.get_cached_lights().len();
         let mut pbr: Box<GpuPbrScenePass> = GameRenderContext::take_recycled_pbr_scene_pass();
         pbr.set_target_width(target_w);
         pbr.set_target_height(target_h);
@@ -256,7 +283,9 @@ impl GpuCityRenderer {
         let sky_z: [f32; 3] = atmo.get_sky_zenith();
         pbr.set_sky_zenith_agx([sky_z[0], sky_z[1], sky_z[2], 1.0]);
         pbr.set_ibl_sh(atmo.get_ibl_sh());
-        pbr.set_local_lights(local_lights);
+        pbr.get_mut_local_lights().clear();
+        pbr.get_mut_local_lights()
+            .extend_from_slice(self.get_cached_lights());
         pbr.set_debug_view_mode(0);
         if !self.get_pending_mip_uploads().is_empty() {
             let uploads: Vec<GpuTextureMipUpload> = take(self.get_mut_pending_mip_uploads());
@@ -264,7 +293,9 @@ impl GpuCityRenderer {
         } else {
             pbr.get_mut_texture_uploads().clear();
         }
-        let mut frame_materials: Vec<GpuMaterialData3D> = self.get_base_materials().clone();
+        let mut frame_materials: Vec<GpuMaterialData3D> = take(pbr.get_mut_materials());
+        frame_materials.clear();
+        frame_materials.extend_from_slice(self.get_base_materials());
         let wetness: f32 = atmo.get_wetness();
         if wetness > 0.05 {
             for mat_id in [
@@ -285,9 +316,12 @@ impl GpuCityRenderer {
                 }
             }
         }
-        let mut color_cache: HashMap<(u8, u8, u8, u8), u32> = HashMap::with_capacity(64);
-        let mut frame_instances: Vec<GpuPbrInstance3D> = Vec::with_capacity(1400);
-        let mut frame_batches: Vec<GpuPbrDrawBatch> = Vec::with_capacity(2800);
+        let mut color_cache: HashMap<(u8, u8, u8, u8), u32> = take(self.get_mut_color_cache());
+        color_cache.clear();
+        let mut frame_instances: Vec<GpuPbrInstance3D> = take(pbr.get_mut_instances());
+        frame_instances.clear();
+        let mut frame_batches: Vec<GpuPbrDrawBatch> = take(pbr.get_mut_draw_batches());
+        frame_batches.clear();
         let mut tri_count: usize = self.get_assets().get_static_triangles();
         let smin: [f32; 3] = self.get_assets().get_static_bounds_min();
         let sext: [f32; 3] = self.get_assets().get_static_bounds_extent();
@@ -318,14 +352,20 @@ impl GpuCityRenderer {
             b.set_lod_level(0);
             frame_batches.push(b);
         }
-        let bldg_cull_sq: f32 = 1150.0 * 1150.0;
+        let bldg_cull_sq: f32 = BLDG_CULL_DIST * BLDG_CULL_DIST;
         for bldg in city.get_buildings() {
             let bp: [f32; 3] = bldg.get_pos();
             let d2: f32 = (bp[0] - eye[0]).powi(2) + (bp[2] - eye[2]).powi(2);
             if d2 > bldg_cull_sq {
                 continue;
             }
-            let model: [f32; 16] = trs_mat4(bp, bldg.get_yaw(), bldg.get_scale());
+            let bs: [f32; 3] = bldg.get_scale();
+            let radius: f32 = (bs[0].max(bs[2]) * 24.0 + bs[1] * 26.0).max(32.0);
+            let center: [f32; 3] = [bp[0], bp[1] + bs[1] * 14.0, bp[2]];
+            if !sphere_in_frustum(center, radius, &planes) {
+                continue;
+            }
+            let model: [f32; 16] = trs_mat4(bp, bldg.get_yaw(), bs);
             self.emit_prototype(
                 bldg.get_mesh(),
                 model,
@@ -334,14 +374,18 @@ impl GpuCityRenderer {
                 &mut tri_count,
             );
         }
-        let prop_cull_sq: f32 = 420.0 * 420.0;
+        let prop_cull_sq: f32 = PROP_CULL_DIST * PROP_CULL_DIST;
         for prop in city.get_props() {
             let pp: [f32; 3] = prop.get_pos();
             let d2: f32 = (pp[0] - eye[0]).powi(2) + (pp[2] - eye[2]).powi(2);
             if d2 > prop_cull_sq {
                 continue;
             }
-            let model: [f32; 16] = trs_mat4(pp, prop.get_yaw(), [prop.get_scale(); 3]);
+            let ps: f32 = prop.get_scale();
+            if !sphere_in_frustum([pp[0], pp[1] + 5.0 * ps, pp[2]], 12.0 * ps, &planes) {
+                continue;
+            }
+            let model: [f32; 16] = trs_mat4(pp, prop.get_yaw(), [ps; 3]);
             self.emit_prototype(
                 prop.get_mesh(),
                 model,
@@ -350,10 +394,11 @@ impl GpuCityRenderer {
                 &mut tri_count,
             );
         }
+        let sp_cull_sq: f32 = STREET_PROP_CULL_DIST * STREET_PROP_CULL_DIST;
         for sp in world.get_street_props() {
             let p: [f32; 3] = sp.get_pos();
             let d2: f32 = (p[0] - eye[0]).powi(2) + (p[2] - eye[2]).powi(2);
-            if d2 > 180.0 * 180.0 {
+            if d2 > sp_cull_sq || !sphere_in_frustum(p, 6.0, &planes) {
                 continue;
             }
             let col: [f32; 4] = sp.get_color();
@@ -375,14 +420,16 @@ impl GpuCityRenderer {
                 &mut tri_count,
             );
         }
+        let veh_cull_sq: f32 = VEHICLE_CULL_DIST * VEHICLE_CULL_DIST;
+        let veh_wheel_lod_sq: f32 = VEHICLE_WHEEL_LOD_DIST * VEHICLE_WHEEL_LOD_DIST;
         for v in vehicles.get_vehicles() {
             let vp: [f32; 3] = v.get_pos();
             let d2: f32 = (vp[0] - eye[0]).powi(2) + (vp[2] - eye[2]).powi(2);
-            if d2 > 520.0 * 520.0 {
+            if d2 > veh_cull_sq || !sphere_in_frustum([vp[0], vp[1] + 1.2, vp[2]], 7.0, &planes) {
                 continue;
             }
             self.emit_vehicle(
-                v,
+                (v, d2 <= veh_wheel_lod_sq),
                 &mut frame_materials,
                 &mut color_cache,
                 &mut frame_instances,
@@ -390,13 +437,15 @@ impl GpuCityRenderer {
                 &mut tri_count,
             );
         }
+        let npc_cull_sq: f32 = NPC_CULL_DIST * NPC_CULL_DIST;
+        let npc_rig_lod_sq: f32 = NPC_FULL_RIG_LOD_DIST * NPC_FULL_RIG_LOD_DIST;
         for p in npcs.get_peds() {
             if !p.get_alive() && p.get_ragdoll_timer() <= 0.0 {
                 continue;
             }
             let pp: [f32; 3] = p.get_pos();
             let d2: f32 = (pp[0] - eye[0]).powi(2) + (pp[2] - eye[2]).powi(2);
-            if d2 > 220.0 * 220.0 {
+            if d2 > npc_cull_sq || !sphere_in_frustum([pp[0], pp[1] + 1.0, pp[2]], 2.8, &planes) {
                 continue;
             }
             let char_mesh: MeshAssetId = match p.get_role() {
@@ -405,14 +454,31 @@ impl GpuCityRenderer {
                 PedRole::Civilian => MeshAssetId::CharCivilian,
             };
             let ragdoll: bool = p.get_ragdoll_timer() > 0.0;
-            self.emit_blender_character(
-                char_mesh,
-                (pp, [p.get_yaw(), p.get_walk_phase()]),
-                (p.get_role() != PedRole::Civilian, ragdoll),
-                &mut frame_instances,
-                &mut frame_batches,
-                &mut tri_count,
-            );
+            if d2 <= npc_rig_lod_sq {
+                self.emit_blender_character(
+                    char_mesh,
+                    (pp, [p.get_yaw(), p.get_walk_phase()]),
+                    (p.get_role() != PedRole::Civilian, ragdoll),
+                    &mut frame_instances,
+                    &mut frame_batches,
+                    &mut tri_count,
+                );
+            } else {
+                let torso_m: [f32; 16] = yaw_pitch_roll_mat4(
+                    pp,
+                    p.get_yaw(),
+                    if ragdoll { FRAC_PI_2 } else { 0.0 },
+                    0.0,
+                    1.0,
+                );
+                self.emit_prototype(
+                    char_mesh,
+                    torso_m,
+                    &mut frame_instances,
+                    &mut frame_batches,
+                    &mut tri_count,
+                );
+            }
         }
         if params.get_draw_player_body() {
             let hero_mesh: MeshAssetId = match params.get_player_protagonist() {
@@ -526,6 +592,7 @@ impl GpuCityRenderer {
                 );
             }
         }
+        self.set_color_cache(color_cache);
         frame_batches.sort_unstable_by_key(|b: &GpuPbrDrawBatch| b.get_sort_key());
         let batch_count: usize = frame_batches.len();
         let inst_count: usize = frame_instances.len();
@@ -540,11 +607,11 @@ impl GpuCityRenderer {
         RenderStats::new(tri_count, batch_count, inst_count, light_count)
     }
 
-    /// Emits a Blender 5.3.0 vehicle chassis, 4 spinning/steering Blender alloy wheels, and lights/rotors.
+    /// Emits a Blender 5.3.0 vehicle chassis, optional 4 spinning/steering alloy wheels (LOD), and lights/rotors.
     ///
     /// # Arguments
     ///
-    /// - `&Vehicle` - Vehicle to draw.
+    /// - `(&Vehicle, bool)` - Vehicle to draw and whether to emit its 4 alloy wheels.
     /// - `&mut Vec<GpuMaterialData3D>` - Frame material buffer.
     /// - `&mut HashMap<(u8, u8, u8, u8), u32>` - Color material cache.
     /// - `&mut Vec<GpuPbrInstance3D>` - Frame instance list.
@@ -552,13 +619,14 @@ impl GpuCityRenderer {
     /// - `&mut usize` - Running triangle count.
     fn emit_vehicle(
         &self,
-        v: &Vehicle,
+        spec: (&Vehicle, bool),
         materials: &mut Vec<GpuMaterialData3D>,
         cache: &mut HashMap<(u8, u8, u8, u8), u32>,
         instances: &mut Vec<GpuPbrInstance3D>,
         batches: &mut Vec<GpuPbrDrawBatch>,
         tri_count: &mut usize,
     ) {
+        let (v, draw_wheels): (&Vehicle, bool) = spec;
         let vp: [f32; 3] = v.get_pos();
         let body_pos: [f32; 3] = [vp[0], vp[1] + v.get_suspension_offset(), vp[2]];
         let body_model: [f32; 16] =
@@ -570,7 +638,7 @@ impl GpuCityRenderer {
             batches,
             tri_count,
         );
-        if v.get_kind().has_wheels() {
+        if draw_wheels && v.get_kind().has_wheels() {
             let base_model: [f32; 16] =
                 yaw_pitch_roll_mat4(vp, v.get_yaw(), v.get_pitch(), v.get_roll(), 1.0);
             let hubs: [[f32; 3]; 4] = v.get_kind().wheel_hubs();

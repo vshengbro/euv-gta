@@ -212,6 +212,104 @@ pub(crate) fn build_view_proj(
     mat4_mul(p, v)
 }
 
+/// Computes clamped 3D render target dimensions respecting per-platform pixel budgets.
+///
+/// # Arguments
+///
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+/// - `f32` - Display backing scale factor.
+///
+/// # Returns
+///
+/// - `(u32, u32)` - Clamped `(width, height)` in physical pixels.
+pub(crate) fn resolve_render_target_dims(vp_w: f32, vp_h: f32, scale: f32) -> (u32, u32) {
+    #[cfg(target_arch = "wasm32")]
+    let (w, h): (f32, f32) = {
+        let eff_scale: f32 = scale.min(WASM_MAX_RENDER_SCALE);
+        let raw_w: f32 = (vp_w * eff_scale).max(64.0);
+        let raw_h: f32 = (vp_h * eff_scale).max(64.0);
+        let pixels: f32 = raw_w * raw_h;
+        if pixels > WASM_MAX_RENDER_PIXELS {
+            let ratio: f32 = (WASM_MAX_RENDER_PIXELS / pixels).sqrt();
+            (raw_w * ratio, raw_h * ratio)
+        } else {
+            (raw_w, raw_h)
+        }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let (w, h): (f32, f32) = {
+        let eff_scale: f32 = scale.min(NATIVE_MAX_RENDER_SCALE);
+        ((vp_w * eff_scale).max(64.0), (vp_h * eff_scale).max(64.0))
+    };
+    let target_w: u32 = (w.round() as u32).clamp(64, 16384);
+    let target_h: u32 = (h.round() as u32).clamp(64, 16384);
+    (target_w, target_h)
+}
+
+/// Normalizes a frustum plane equation `ax + by + cz + d = 0`.
+///
+/// # Arguments
+///
+/// - `[f32; 4]` - Unnormalized plane coefficients.
+///
+/// # Returns
+///
+/// - `[f32; 4]` - Unit-normal plane coefficients.
+fn normalize_plane4(p: [f32; 4]) -> [f32; 4] {
+    let len: f32 = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+    if len > 1e-6 {
+        [p[0] / len, p[1] / len, p[2] / len, p[3] / len]
+    } else {
+        p
+    }
+}
+
+/// Extracts six normalized Gribb-Hartmann frustum planes from a column-major view-projection matrix.
+///
+/// # Arguments
+///
+/// - `&[f32; 16]` - Column-major view-projection matrix.
+///
+/// # Returns
+///
+/// - `[[f32; 4]; 6]` - Normalized frustum planes (Left, Right, Bottom, Top, Near, Far).
+pub(crate) fn extract_frustum_planes(vp: &[f32; 16]) -> [[f32; 4]; 6] {
+    let r0: [f32; 4] = [vp[0], vp[4], vp[8], vp[12]];
+    let r1: [f32; 4] = [vp[1], vp[5], vp[9], vp[13]];
+    let r2: [f32; 4] = [vp[2], vp[6], vp[10], vp[14]];
+    let r3: [f32; 4] = [vp[3], vp[7], vp[11], vp[15]];
+    [
+        normalize_plane4([r3[0] + r0[0], r3[1] + r0[1], r3[2] + r0[2], r3[3] + r0[3]]),
+        normalize_plane4([r3[0] - r0[0], r3[1] - r0[1], r3[2] - r0[2], r3[3] - r0[3]]),
+        normalize_plane4([r3[0] + r1[0], r3[1] + r1[1], r3[2] + r1[2], r3[3] + r1[3]]),
+        normalize_plane4([r3[0] - r1[0], r3[1] - r1[1], r3[2] - r1[2], r3[3] - r1[3]]),
+        normalize_plane4(r2),
+        normalize_plane4([r3[0] - r2[0], r3[1] - r2[1], r3[2] - r2[2], r3[3] - r2[3]]),
+    ]
+}
+
+/// Tests whether a world-space bounding sphere intersects or lies inside the six-plane view frustum.
+///
+/// # Arguments
+///
+/// - `[f32; 3]` - Sphere center in world space.
+/// - `f32` - Sphere radius in meters.
+/// - `&[[f32; 4]; 6]` - Normalized frustum planes.
+///
+/// # Returns
+///
+/// - `bool` - `true` when the sphere is potentially visible.
+pub(crate) fn sphere_in_frustum(center: [f32; 3], radius: f32, planes: &[[f32; 4]; 6]) -> bool {
+    for p in planes {
+        let dist: f32 = p[0] * center[0] + p[1] * center[1] + p[2] * center[2] + p[3];
+        if dist < -radius {
+            return false;
+        }
+    }
+    true
+}
+
 /// Packs up to 32 dynamic GPU local point lights (explosions, police sirens, car headlights, neon, street lamps).
 ///
 /// # Arguments
@@ -237,7 +335,7 @@ pub(crate) fn collect_city_local_lights(
     time_of_day: f32,
 ) -> Vec<GpuPackedLocalLight> {
     let mut lights: Vec<GpuPackedLocalLight> = Vec::with_capacity(MAX_GPU_LOCAL_LIGHTS);
-    let is_night: bool = !(0.22..=0.76).contains(&time_of_day);
+    let is_night: bool = !(0.24..=0.69).contains(&time_of_day);
     if vfx.get_explosion_flash() > 0.01 {
         let ep: [f32; 3] = vfx.get_explosion_pos();
         let inten: f32 = vfx.get_explosion_flash() * 140.0;

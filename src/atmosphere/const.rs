@@ -14,7 +14,7 @@ pub const ALL_WEATHERS: [WeatherKind; 6] = [
 ];
 
 /// Clear-weather exponential atmospheric fog density.
-pub(crate) const CLEAR_FOG_DENSITY: f32 = 0.00038;
+pub(crate) const CLEAR_FOG_DENSITY: f32 = 0.00105;
 
 /// Cloudy-weather exponential atmospheric fog density.
 pub(crate) const CLOUDY_FOG_DENSITY: f32 = 0.00072;

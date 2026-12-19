@@ -65,6 +65,22 @@ pub struct GpuCityRenderer {
     pub(crate) prev_view_proj: [f32; 16],
     #[get(type(copy))]
     pub(crate) last_view_proj: [f32; 16],
+    /// Reusable per-frame solid-color material deduplication cache.
+    pub(crate) color_cache: HashMap<(u8, u8, u8, u8), u32>,
+    /// Cached nearest local lights reused across frames.
+    pub(crate) cached_lights: Vec<GpuPackedLocalLight>,
+    /// Camera eye position at the last local light cache refresh.
+    #[get(type(copy))]
+    pub(crate) cached_lights_eye: [f32; 3],
+    /// Night-state flag used at the last local light cache refresh.
+    #[get(type(copy))]
+    pub(crate) cached_lights_night: bool,
+    /// Whether `cached_lights` contains valid packed lights for reuse.
+    #[get(type(copy))]
+    pub(crate) cached_lights_valid: bool,
+    /// Remaining frames until the next periodic local light refresh.
+    #[get(type(copy))]
+    pub(crate) light_refresh_cd: u8,
 }
 
 /// Read-only bundle of world subsystems passed to [`GpuCityRenderer::submit`].

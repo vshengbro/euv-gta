@@ -53,27 +53,27 @@ pub(crate) fn compute_atmosphere(
             .max(1e-5);
     let sun_dir: [f32; 3] = [raw_x * inv_len, raw_y * inv_len, sun_z * inv_len];
     let day_t: f32 = ((sun_elev + 0.12) / 0.52).clamp(0.0, 1.0);
-    let golden_t: f32 = (1.0 - (sun_elev.abs() / 0.28).clamp(0.0, 1.0)).powf(1.4);
-    let night_zenith: [f32; 3] = [0.025, 0.032, 0.095];
-    let night_horizon: [f32; 3] = [0.10, 0.055, 0.17];
-    let day_zenith: [f32; 3] = [0.11, 0.36, 0.86];
-    let day_horizon: [f32; 3] = [0.58, 0.78, 0.96];
-    let sunset_zenith: [f32; 3] = [0.22, 0.14, 0.44];
-    let sunset_horizon: [f32; 3] = [0.98, 0.42, 0.24];
+    let golden_t: f32 = (1.0 - (sun_elev.abs() / 0.30).clamp(0.0, 1.0)).powf(1.25);
+    let night_zenith: [f32; 3] = [0.018, 0.024, 0.088];
+    let night_horizon: [f32; 3] = [0.11, 0.048, 0.21];
+    let day_zenith: [f32; 3] = [0.06, 0.31, 0.84];
+    let day_horizon: [f32; 3] = [0.54, 0.78, 0.96];
+    let sunset_zenith: [f32; 3] = [0.18, 0.09, 0.42];
+    let sunset_horizon: [f32; 3] = [1.00, 0.44, 0.20];
     let mut sky_zenith: [f32; 3] = mix3(night_zenith, day_zenith, day_t);
     let mut sky_horizon: [f32; 3] = mix3(night_horizon, day_horizon, day_t);
-    sky_zenith = mix3(sky_zenith, sunset_zenith, golden_t * 0.78);
-    sky_horizon = mix3(sky_horizon, sunset_horizon, golden_t * 0.90);
+    sky_zenith = mix3(sky_zenith, sunset_zenith, golden_t * 0.84);
+    sky_horizon = mix3(sky_horizon, sunset_horizon, golden_t * 0.94);
     let mut sun_color: [f32; 3] = if sun_elev >= -0.05 {
-        let base_sun: [f32; 3] = mix3([1.0, 0.48, 0.22], [1.0, 0.96, 0.88], day_t);
-        let boost: f32 = 1.65 + day_t * 1.45;
+        let base_sun: [f32; 3] = mix3([1.0, 0.44, 0.18], [1.0, 0.95, 0.86], day_t);
+        let boost: f32 = 1.75 + day_t * 1.40;
         [
             base_sun[0] * boost,
             base_sun[1] * boost,
             base_sun[2] * boost,
         ]
     } else {
-        [0.42, 0.56, 0.92]
+        [0.38, 0.54, 0.94]
     };
     let (overcast_mix, sun_scale, fog_density): (f32, f32, f32) = match weather {
         WeatherKind::Clear => (0.0, 1.0, CLEAR_FOG_DENSITY),
@@ -84,8 +84,8 @@ pub(crate) fn compute_atmosphere(
         WeatherKind::Fog => (0.74, 0.52, DENSE_FOG_DENSITY),
     };
     if matches!(weather, WeatherKind::SunsetHaze) {
-        sky_horizon = mix3(sky_horizon, [0.98, 0.54, 0.30], 0.46);
-        sky_zenith = mix3(sky_zenith, [0.36, 0.24, 0.48], 0.28);
+        sky_horizon = mix3(sky_horizon, [1.00, 0.50, 0.26], 0.50);
+        sky_zenith = mix3(sky_zenith, [0.30, 0.18, 0.48], 0.32);
     }
     if overcast_mix > 0.01 {
         let overcast: [f32; 3] = mix3([0.04, 0.05, 0.09], [0.36, 0.40, 0.48], day_t);
@@ -108,30 +108,34 @@ pub(crate) fn compute_atmosphere(
         ];
     }
     let ambient_strength: f32 = if weather.is_raining() {
-        0.34 + day_t * 0.28 + flash * 0.45
+        0.30 + day_t * 0.24 + flash * 0.45
     } else {
-        0.28 + day_t * 0.36
+        0.24 + day_t * 0.30 + golden_t * 0.04
     };
-    let exposure: f32 = if sun_elev < -0.05 { 1.32 } else { 1.08 };
+    let exposure: f32 = if sun_elev < -0.05 {
+        1.28
+    } else {
+        1.04 + golden_t * 0.10
+    };
     let ground_bounce: [f32; 3] = [
-        sky_horizon[0] * 0.24 + 0.04,
-        sky_horizon[1] * 0.22 + 0.04,
-        sky_horizon[2] * 0.26 + 0.05,
+        sky_horizon[0] * 0.26 + 0.035,
+        sky_horizon[1] * 0.20 + 0.030,
+        sky_horizon[2] * 0.22 + 0.045,
     ];
     let avg_env: [f32; 3] = [
-        (sky_zenith[0] + sky_horizon[0] + ground_bounce[0]) * 0.36,
-        (sky_zenith[1] + sky_horizon[1] + ground_bounce[1]) * 0.36,
-        (sky_zenith[2] + sky_horizon[2] + ground_bounce[2]) * 0.36,
+        (sky_zenith[0] + sky_horizon[0] + ground_bounce[0]) * 0.35,
+        (sky_zenith[1] + sky_horizon[1] + ground_bounce[1]) * 0.35,
+        (sky_zenith[2] + sky_horizon[2] + ground_bounce[2]) * 0.35,
     ];
     let vert_grad: [f32; 3] = [
-        (sky_zenith[0] - ground_bounce[0]) * 0.45,
-        (sky_zenith[1] - ground_bounce[1]) * 0.45,
-        (sky_zenith[2] - ground_bounce[2]) * 0.45,
+        (sky_zenith[0] - ground_bounce[0]) * 0.56,
+        (sky_zenith[1] - ground_bounce[1]) * 0.56,
+        (sky_zenith[2] - ground_bounce[2]) * 0.56,
     ];
     let sun_lobe: [f32; 3] = [
-        sun_color[0] * 0.14,
-        sun_color[1] * 0.14,
-        sun_color[2] * 0.14,
+        sun_color[0] * 0.18,
+        sun_color[1] * 0.18,
+        sun_color[2] * 0.18,
     ];
     let ibl_sh: [[f32; 4]; 9] = [
         [avg_env[0], avg_env[1], avg_env[2], 0.0],
