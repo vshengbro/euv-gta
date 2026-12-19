@@ -153,8 +153,9 @@ jobs:
             --target web \
             --release \
             --package euv-gta \
-            --title "EuvGTA: Vice Coast" \
+            --app-name "EuvGTA: Vice Coast" \
             --out-dir dist/web \
+            --manifest \
             --verify)
           ls -la euv-gta/dist/web
 
