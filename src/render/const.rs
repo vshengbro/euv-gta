@@ -72,5 +72,4 @@ pub(crate) const WASM_MAX_RENDER_PIXELS: f32 = 2560.0 * 1600.0;
 /// Maximum display scale factor applied to native desktop 3D render targets.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const NATIVE_MAX_RENDER_SCALE: f32 = 2.0;
-
 pub(crate) const RENDER_ENTITY_MAT_NAME: &str = "gta_dynamic_entity";

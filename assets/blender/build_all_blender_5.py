@@ -78,63 +78,64 @@ def make_pbr_mat(
 
 
 def get_std_materials():
+    """Real-world calibrated Principled BSDF PBR material palette (physically based IOR, roughness, metallic)."""
     return {
         "glass_bldg": make_pbr_mat(
-            "Mat_GlassSkyscraper", (0.10, 0.16, 0.21, 1.0), 0.42, 0.06, 0.95, 0.02, ior=1.54
+            "Mat_GlassSkyscraper", (0.07, 0.12, 0.17, 1.0), 0.15, 0.04, 1.0, 0.015, ior=1.52
         ),
         "stucco": make_pbr_mat(
-            "Mat_ArtDecoStucco", (0.86, 0.81, 0.75, 1.0), 0.0, 0.64
+            "Mat_ArtDecoStucco", (0.78, 0.73, 0.67, 1.0), 0.0, 0.82, ior=1.45
         ),
         "marble": make_pbr_mat(
-            "Mat_MarblePlaza", (0.82, 0.82, 0.84, 1.0), 0.06, 0.18, 0.88, 0.04
+            "Mat_MarblePlaza", (0.76, 0.75, 0.73, 1.0), 0.0, 0.22, 0.72, 0.06, ior=1.49
         ),
         "concrete": make_pbr_mat(
-            "Mat_SidewalkConcrete", (0.48, 0.49, 0.50, 1.0), 0.0, 0.72
+            "Mat_SidewalkConcrete", (0.42, 0.43, 0.44, 1.0), 0.0, 0.86, ior=1.45
         ),
         "brick": make_pbr_mat(
-            "Mat_BrickWarehouse", (0.54, 0.24, 0.18, 1.0), 0.0, 0.76
+            "Mat_BrickWarehouse", (0.46, 0.20, 0.15, 1.0), 0.0, 0.88, ior=1.45
         ),
         "asphalt": make_pbr_mat(
-            "Mat_AsphaltRoad", (0.11, 0.12, 0.13, 1.0), 0.04, 0.62
+            "Mat_AsphaltRoad", (0.08, 0.085, 0.092, 1.0), 0.0, 0.78, ior=1.46
         ),
         "chrome": make_pbr_mat(
-            "Mat_ChromeAlloy", (0.88, 0.90, 0.92, 1.0), 0.96, 0.09, ior=2.2
+            "Mat_ChromeAlloy", (0.86, 0.88, 0.90, 1.0), 1.0, 0.07, ior=2.4
         ),
         "rubber": make_pbr_mat(
-            "Mat_RubberTire", (0.06, 0.065, 0.075, 1.0), 0.05, 0.72
+            "Mat_RubberTire", (0.045, 0.048, 0.052, 1.0), 0.0, 0.82, ior=1.51
         ),
         "car_glass": make_pbr_mat(
-            "Mat_CarGlass", (0.04, 0.07, 0.12, 1.0), 0.28, 0.04, 0.98, 0.02, ior=1.54
+            "Mat_CarGlass", (0.025, 0.045, 0.08, 1.0), 0.08, 0.02, 1.0, 0.01, ior=1.52
         ),
         "paint_crimson": make_pbr_mat(
-            "Mat_CarPaintCrimson", (0.86, 0.07, 0.10, 1.0), 0.82, 0.10, 0.98, 0.02
+            "Mat_CarPaintCrimson", (0.74, 0.05, 0.07, 1.0), 0.78, 0.16, 1.0, 0.02, ior=1.50
         ),
         "paint_cyan": make_pbr_mat(
-            "Mat_CarPaintCyan", (0.04, 0.76, 0.88, 1.0), 0.84, 0.10, 0.98, 0.02
+            "Mat_CarPaintCyan", (0.03, 0.64, 0.78, 1.0), 0.80, 0.16, 1.0, 0.02, ior=1.50
         ),
         "paint_gold": make_pbr_mat(
-            "Mat_CarPaintGold", (0.94, 0.70, 0.14, 1.0), 0.86, 0.11, 0.98, 0.02
+            "Mat_CarPaintGold", (0.84, 0.60, 0.11, 1.0), 0.84, 0.17, 1.0, 0.02, ior=1.50
         ),
         "paint_police": make_pbr_mat(
-            "Mat_CarPaintPolice", (0.08, 0.10, 0.14, 1.0), 0.62, 0.13, 0.96, 0.03
+            "Mat_CarPaintPolice", (0.06, 0.08, 0.11, 1.0), 0.45, 0.20, 1.0, 0.025, ior=1.50
         ),
         "neon_pink": make_pbr_mat(
-            "Mat_NeonPink", (1.0, 0.12, 0.16, 1.0), 0.1, 0.12, emission=(1.0, 0.10, 0.14), emission_strength=4.5
+            "Mat_NeonPink", (1.0, 0.10, 0.16, 1.0), 0.0, 0.18, emission=(1.0, 0.08, 0.14), emission_strength=3.8
         ),
         "neon_cyan": make_pbr_mat(
-            "Mat_NeonCyan", (0.08, 0.94, 1.0, 1.0), 0.1, 0.12, emission=(0.06, 0.92, 1.0), emission_strength=4.5
+            "Mat_NeonCyan", (0.06, 0.90, 1.0, 1.0), 0.0, 0.18, emission=(0.05, 0.88, 1.0), emission_strength=3.8
         ),
         "neon_gold": make_pbr_mat(
-            "Mat_NeonGold", (1.0, 0.86, 0.42, 1.0), 0.12, 0.16, emission=(1.0, 0.84, 0.42), emission_strength=4.0
+            "Mat_NeonGold", (1.0, 0.84, 0.40, 1.0), 0.0, 0.20, emission=(1.0, 0.82, 0.38), emission_strength=3.5
         ),
         "palm_bark": make_pbr_mat(
-            "Mat_PalmBark", (0.36, 0.25, 0.16, 1.0), 0.0, 0.86
+            "Mat_PalmBark", (0.31, 0.22, 0.14, 1.0), 0.0, 0.92, ior=1.45
         ),
         "palm_frond": make_pbr_mat(
-            "Mat_PalmFrond", (0.14, 0.48, 0.15, 1.0), 0.0, 0.54
+            "Mat_PalmFrond", (0.12, 0.42, 0.12, 1.0), 0.0, 0.56, 0.18, 0.25, ior=1.45
         ),
         "stunt_ramp": make_pbr_mat(
-            "Mat_StuntRamp", (0.95, 0.72, 0.08, 1.0), 0.30, 0.36
+            "Mat_StuntRamp", (0.86, 0.62, 0.06, 1.0), 0.18, 0.46, ior=1.48
         ),
     }
 

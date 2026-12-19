@@ -16,7 +16,7 @@ path = "src/main.rs"
 [dependencies]
 euv = { path = "../euv" }
 
-lombok-macros = "12.0.0"
+lombok-macros = "12.3.0"
 
 [profile.dev]
 opt-level = 3

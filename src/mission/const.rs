@@ -67,7 +67,6 @@ pub(crate) const CMD_HEAL: &str = "heal";
 pub(crate) const CMD_MONEY: &str = "money";
 pub(crate) const CMD_WEAPONS: &str = "weapons";
 pub(crate) const CMD_MISSION: &str = "mission";
-
 pub(crate) const ARG_LAMBO: &str = "lambo";
 pub(crate) const ARG_MUSTANG: &str = "mustang";
 pub(crate) const ARG_POLICE: &str = "police";

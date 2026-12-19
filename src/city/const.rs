@@ -91,7 +91,6 @@ pub(crate) const COLLIDER_GRID_DIM: usize = 48;
 
 /// Width of each spatial collision grid cell in meters.
 pub(crate) const COLLIDER_CELL_SIZE: f32 = (CITY_HALF_EXTENT * 2.0) / COLLIDER_GRID_DIM as f32;
-
 pub(crate) const RAMP_NAME_BOARDWALK: &str = "Boardwalk Leap";
 pub(crate) const RAMP_NAME_DOWNTOWN: &str = "Skyline Launch";
 pub(crate) const RAMP_NAME_HARBOR: &str = "Harbor Container Jump";
@@ -102,7 +101,6 @@ pub(crate) const RAMP_NAME_HIGHWAY: &str = "Coastal Overpass Leap";
 pub(crate) const RAMP_NAME_MILITARY: &str = "Airbase Hangar Vault";
 pub(crate) const RAMP_NAME_ISLAND: &str = "Starfish Causeway Jump";
 pub(crate) const RAMP_NAME_VINEWOOD: &str = "Vinewood Ridge Launch";
-
 pub(crate) const RAMP_LENGTH: f32 = 14.0;
 pub(crate) const RAMP_HALF_WIDTH: f32 = 3.6;
 pub(crate) const RAMP_HEIGHT: f32 = 4.0;
