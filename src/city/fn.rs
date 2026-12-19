@@ -9,7 +9,6 @@ use super::*;
 /// # Returns
 ///
 /// - `f32` - Uniform pseudo-random float in `[0.0, 1.0)`.
-#[inline]
 fn next_rng(seed: &mut u64) -> f32 {
     *seed = seed
         .wrapping_mul(6_364_136_223_846_793_005)
@@ -26,7 +25,6 @@ fn next_rng(seed: &mut u64) -> f32 {
 /// # Returns
 ///
 /// - `usize` - Grid cell index in `0..COLLIDER_GRID_DIM`.
-#[inline]
 pub(crate) fn world_to_cell(coord: f32) -> usize {
     let norm: f32 = (coord + CITY_HALF_EXTENT) / COLLIDER_CELL_SIZE;
     (norm.floor() as isize).clamp(0, (COLLIDER_GRID_DIM as isize) - 1) as usize

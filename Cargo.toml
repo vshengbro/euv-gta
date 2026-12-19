@@ -6,6 +6,13 @@ publish = false
 autotests = false
 description = "AAA GTA-scale open-world 3D coastal metropolis action sandbox built with euv"
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "euv-gta"
+path = "src/main.rs"
+
 [dependencies]
 euv = { path = "../euv" }
 
@@ -17,3 +24,19 @@ opt-level = 3
 [profile.release]
 opt-level = 3
 lto = "thin"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3.107"
+wasm-bindgen = "0.2.130"
+web-sys = { version = "0.3.107", features = [
+    "Window",
+    "DomRect",
+    "Element",
+    "Document",
+    "MouseEvent",
+    "WheelEvent",
+    "EventTarget",
+    "Performance",
+    "KeyboardEvent",
+    "HtmlCanvasElement",
+] }

@@ -32,6 +32,9 @@ impl GtaInputTracker {
             cam_pitch: -0.18,
             camera_mode: CameraMode::ThirdPerson,
             headless,
+            last_pointer_x: 0.0,
+            last_pointer_y: 0.0,
+            has_last_pointer: false,
         }
     }
 
@@ -40,6 +43,7 @@ impl GtaInputTracker {
         if !self.get_headless() && !self.get_pointer_locked() {
             os_lock_cursor();
             self.set_pointer_locked(true);
+            self.set_has_last_pointer(false);
         }
     }
 
@@ -48,10 +52,11 @@ impl GtaInputTracker {
         if self.get_pointer_locked() {
             os_unlock_cursor();
             self.set_pointer_locked(false);
+            self.set_has_last_pointer(false);
         }
     }
 
-    /// Polls raw relative mouse movement and updates camera yaw/pitch when pointer-locked.
+    /// Polls raw relative mouse movement (macOS) or canvas pointer deltas (Web/other) to update camera yaw/pitch.
     ///
     /// # Arguments
     ///
@@ -60,11 +65,33 @@ impl GtaInputTracker {
         if !self.get_pointer_locked() {
             return;
         }
-        let (dx, dy): (f32, f32) = os_poll_mouse_delta();
+        #[cfg(target_os = "macos")]
+        let (dx, dy): (f32, f32) = {
+            let _: &InputState = input;
+            os_poll_mouse_delta()
+        };
+        #[cfg(not(target_os = "macos"))]
+        let (dx, dy): (f32, f32) = {
+            let _: (f32, f32) = os_poll_mouse_delta();
+            let pos: Point = input.get_pointer_position();
+            let px: f32 = pos.get_x();
+            let py: f32 = pos.get_y();
+            let delta: (f32, f32) = if self.get_has_last_pointer() {
+                (
+                    (px - self.get_last_pointer_x()).clamp(-80.0, 80.0),
+                    (py - self.get_last_pointer_y()).clamp(-80.0, 80.0),
+                )
+            } else {
+                (0.0, 0.0)
+            };
+            self.set_last_pointer_x(px);
+            self.set_last_pointer_y(py);
+            self.set_has_last_pointer(true);
+            delta
+        };
         let next_yaw: f32 = self.get_cam_yaw() - dx * MOUSE_SENSITIVITY;
         let next_pitch: f32 =
             (self.get_cam_pitch() - dy * MOUSE_SENSITIVITY).clamp(MIN_PITCH, MAX_PITCH);
-        let _: &InputState = input;
         self.set_cam_yaw(next_yaw);
         self.set_cam_pitch(next_pitch);
     }
@@ -79,7 +106,6 @@ impl GtaInputTracker {
     /// # Returns
     ///
     /// - `bool` - `true` if held down.
-    #[inline]
     pub fn is_char_down(input: &InputState, lower: char) -> bool {
         key_down_ch(input, lower)
     }
@@ -94,7 +120,6 @@ impl GtaInputTracker {
     /// # Returns
     ///
     /// - `bool` - `true` if just pressed.
-    #[inline]
     pub fn is_char_just_pressed(input: &InputState, lower: char) -> bool {
         key_just_ch(input, lower)
     }

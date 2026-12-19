@@ -19,7 +19,6 @@ impl MixerState {
     /// # Returns
     ///
     /// - `f32` - Pseudo-random sample.
-    #[inline]
     pub(crate) fn next_rand(&mut self) -> f32 {
         let mut x: u32 = self.get_seed();
         x ^= x << 13;
@@ -182,8 +181,7 @@ impl MixerState {
     ///
     /// - `&mut [i16]` - Destination PCM samples.
     /// - `f32` - Output sample rate in Hz.
-    #[cfg(target_os = "macos")]
-    pub(crate) fn mix_into(&mut self, out: &mut [i16], sample_rate: f32) {
+    pub fn mix_into(&mut self, out: &mut [i16], sample_rate: f32) {
         let dt: f32 = 1.0 / sample_rate;
         for sample in out.iter_mut() {
             let mut acc: f32 = 0.0;
@@ -294,6 +292,18 @@ impl AudioEngine {
     pub fn play(&self, event: SoundEvent) {
         if let Ok(mut guard) = self.get_mixer().lock() {
             guard.trigger(event);
+        }
+    }
+
+    /// Mixes the next mono 16-bit PCM audio block into `out` at `sample_rate` Hz.
+    ///
+    /// # Arguments
+    ///
+    /// - `&mut [i16]` - Destination PCM sample slice.
+    /// - `f32` - Output sample rate in Hz.
+    pub fn render_pcm_block(&self, out: &mut [i16], sample_rate: f32) {
+        if let Ok(mut guard) = self.get_mixer().lock() {
+            guard.mix_into(out, sample_rate);
         }
     }
 

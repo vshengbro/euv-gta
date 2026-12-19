@@ -156,7 +156,6 @@ pub(crate) fn build_initial_fleet(city: &CityWorld) -> VehicleSystem {
 /// # Returns
 ///
 /// - `f32` - Wrapped angle in `[-PI, PI]`.
-#[inline]
 fn wrap_angle(mut a: f32) -> f32 {
     while a > PI {
         a -= TAU;

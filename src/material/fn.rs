@@ -11,7 +11,6 @@ use super::*;
 /// # Returns
 ///
 /// - `f32` - Normalized hash value.
-#[inline]
 fn hash2i(ix: i32, iy: i32, seed: u32) -> f32 {
     let mut n: u32 = (ix as u32)
         .wrapping_mul(374_761_393)
@@ -30,7 +29,6 @@ fn hash2i(ix: i32, iy: i32, seed: u32) -> f32 {
 /// # Returns
 ///
 /// - `f32` - Smoothed value in `[0.0, 1.0]`.
-#[inline]
 fn smoothstep(t: f32) -> f32 {
     let c: f32 = t.clamp(0.0, 1.0);
     c * c * (3.0 - 2.0 * c)
@@ -47,7 +45,6 @@ fn smoothstep(t: f32) -> f32 {
 /// # Returns
 ///
 /// - `f32` - Interpolated scalar.
-#[inline]
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
@@ -63,7 +60,6 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 /// # Returns
 ///
 /// - `[f32; 3]` - Interpolated RGB triplet.
-#[inline]
 fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [
         lerp(a[0], b[0], t),
@@ -82,7 +78,6 @@ fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 /// # Returns
 ///
 /// - `[u8; 4]` - Packed RGBA8 texel.
-#[inline]
 fn pack_rgba(rgb: [f32; 3], a: u8) -> [u8; 4] {
     [
         (rgb[0].clamp(0.0, 1.0) * 255.0).round() as u8,
@@ -102,7 +97,6 @@ fn pack_rgba(rgb: [f32; 3], a: u8) -> [u8; 4] {
 /// # Returns
 ///
 /// - `[u8; 4]` - Packed MR texel (`G = roughness`, `B = metallic`).
-#[inline]
 fn pack_mr(metallic: f32, roughness: f32) -> [u8; 4] {
     let g: u8 = (roughness.clamp(0.02, 0.99) * 255.0).round() as u8;
     let b: u8 = (metallic.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -121,7 +115,6 @@ fn pack_mr(metallic: f32, roughness: f32) -> [u8; 4] {
 /// # Returns
 ///
 /// - `f32` - Noise sample in `[0.0, 1.0]`.
-#[inline]
 fn tile_value_noise(u: f32, v: f32, freq: u32, seed: u32) -> f32 {
     let f: i32 = freq.max(1) as i32;
     let fx: f32 = u * f as f32;
@@ -154,7 +147,6 @@ fn tile_value_noise(u: f32, v: f32, freq: u32, seed: u32) -> f32 {
 /// # Returns
 ///
 /// - `f32` - Fractal noise value in `[0.0, 1.0]`.
-#[inline]
 fn tile_fbm(u: f32, v: f32, base_freq: u32, octaves: u32, seed: u32) -> f32 {
     let mut sum: f32 = 0.0;
     let mut amp: f32 = 0.5;
@@ -787,49 +779,70 @@ pub(crate) fn build_all_pbr_assets(
     if skip_textures {
         return (materials, Vec::new());
     }
-    let workers: usize = available_parallelism()
-        .map(|n: NonZeroUsize| n.get().clamp(2, 10))
-        .unwrap_or(4);
-    let chunk_len: usize = MATERIAL_COUNT.div_ceil(workers);
-    let per_worker: Vec<Vec<GpuTextureMipUpload>> = scope(|s: &Scope<'_, '_>| {
-        let mut handles: Vec<ScopedJoinHandle<'_, Vec<GpuTextureMipUpload>>> = Vec::new();
-        for group in ALL_MATERIALS.chunks(chunk_len) {
-            handles.push(s.spawn(move || {
-                let mut local_uploads: Vec<GpuTextureMipUpload> =
-                    Vec::with_capacity(group.len() * 45);
-                for &mat in group {
-                    let set: RawPbrSet = synthesize_material(mat);
-                    let base: u32 = (mat.index() as u32) * 5;
-                    push_mip_chain(&mut local_uploads, base, true, set.get_albedo().clone());
-                    push_mip_chain(&mut local_uploads, base + 1, false, set.get_mr().clone());
-                    push_mip_chain(
-                        &mut local_uploads,
-                        base + 2,
-                        false,
-                        set.get_normal().clone(),
-                    );
-                    push_mip_chain(&mut local_uploads, base + 3, false, set.get_ao().clone());
-                    if mat.is_emissive() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut uploads: Vec<GpuTextureMipUpload> = Vec::with_capacity(MATERIAL_COUNT * 45);
+        for &mat in &ALL_MATERIALS {
+            let set: RawPbrSet = synthesize_material(mat);
+            let base: u32 = (mat.index() as u32) * 5;
+            push_mip_chain(&mut uploads, base, true, set.get_albedo().clone());
+            push_mip_chain(&mut uploads, base + 1, false, set.get_mr().clone());
+            push_mip_chain(&mut uploads, base + 2, false, set.get_normal().clone());
+            push_mip_chain(&mut uploads, base + 3, false, set.get_ao().clone());
+            if mat.is_emissive() {
+                push_mip_chain(&mut uploads, base + 4, true, set.get_emissive().clone());
+            }
+        }
+        (materials, uploads)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let workers: usize = available_parallelism()
+            .map(|n: NonZeroUsize| n.get().clamp(2, 10))
+            .unwrap_or(4);
+        let chunk_len: usize = MATERIAL_COUNT.div_ceil(workers);
+        let per_worker: Vec<Vec<GpuTextureMipUpload>> = scope(|s: &Scope<'_, '_>| {
+            let mut handles: Vec<ScopedJoinHandle<'_, Vec<GpuTextureMipUpload>>> = Vec::new();
+            for group in ALL_MATERIALS.chunks(chunk_len) {
+                handles.push(s.spawn(move || {
+                    let mut local_uploads: Vec<GpuTextureMipUpload> =
+                        Vec::with_capacity(group.len() * 45);
+                    for &mat in group {
+                        let set: RawPbrSet = synthesize_material(mat);
+                        let base: u32 = (mat.index() as u32) * 5;
+                        push_mip_chain(&mut local_uploads, base, true, set.get_albedo().clone());
+                        push_mip_chain(&mut local_uploads, base + 1, false, set.get_mr().clone());
                         push_mip_chain(
                             &mut local_uploads,
-                            base + 4,
-                            true,
-                            set.get_emissive().clone(),
+                            base + 2,
+                            false,
+                            set.get_normal().clone(),
                         );
+                        push_mip_chain(&mut local_uploads, base + 3, false, set.get_ao().clone());
+                        if mat.is_emissive() {
+                            push_mip_chain(
+                                &mut local_uploads,
+                                base + 4,
+                                true,
+                                set.get_emissive().clone(),
+                            );
+                        }
                     }
-                }
-                local_uploads
-            }));
+                    local_uploads
+                }));
+            }
+            handles
+                .into_iter()
+                .map(|h: ScopedJoinHandle<'_, Vec<GpuTextureMipUpload>>| {
+                    h.join().unwrap_or_default()
+                })
+                .collect()
+        });
+        let total: usize = per_worker.iter().map(Vec::len).sum();
+        let mut uploads: Vec<GpuTextureMipUpload> = Vec::with_capacity(total);
+        for mut chunk in per_worker {
+            uploads.append(&mut chunk);
         }
-        handles
-            .into_iter()
-            .map(|h: ScopedJoinHandle<'_, Vec<GpuTextureMipUpload>>| h.join().unwrap_or_default())
-            .collect()
-    });
-    let total: usize = per_worker.iter().map(Vec::len).sum();
-    let mut uploads: Vec<GpuTextureMipUpload> = Vec::with_capacity(total);
-    for mut chunk in per_worker {
-        uploads.append(&mut chunk);
+        (materials, uploads)
     }
-    (materials, uploads)
 }

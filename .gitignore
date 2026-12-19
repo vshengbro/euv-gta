@@ -1,5 +1,6 @@
 /target
 /dist
 /EuvGTA.app
+/Cargo.lock
 .DS_Store
 *.blend1

@@ -9,7 +9,6 @@ use super::*;
 /// # Returns
 ///
 /// - `[i16; 2]` - Octahedral encoded XY components.
-#[inline]
 pub(crate) fn encode_octahedral_i16(v: [f32; 3]) -> [i16; 2] {
     let len: f32 = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     let n: [f32; 3] = if len > 1e-6 {
@@ -43,7 +42,6 @@ pub(crate) fn encode_octahedral_i16(v: [f32; 3]) -> [i16; 2] {
 /// # Returns
 ///
 /// - `u16` - Half-precision IEEE 754 bit pattern.
-#[inline]
 pub(crate) fn f32_to_f16(val: f32) -> u16 {
     let bits: u32 = val.to_bits();
     let sign: u16 = ((bits >> 16) & 0x8000) as u16;
@@ -79,7 +77,6 @@ pub(crate) fn f32_to_f16(val: f32) -> u16 {
 /// # Returns
 ///
 /// - `[u16; 3]` - Quantized position components.
-#[inline]
 pub(crate) fn quantize_pos(p: [f32; 3], bmin: [f32; 3], bext: [f32; 3]) -> [u16; 3] {
     let qx: u16 = (((p[0] - bmin[0]) / bext[0].max(1e-4)).clamp(0.0, 1.0) * 65535.0).round() as u16;
     let qy: u16 = (((p[1] - bmin[1]) / bext[1].max(1e-4)).clamp(0.0, 1.0) * 65535.0).round() as u16;
@@ -96,7 +93,6 @@ pub(crate) fn quantize_pos(p: [f32; 3], bmin: [f32; 3], bext: [f32; 3]) -> [u16;
 /// # Returns
 ///
 /// - `[f32; 3]` - Unit tangent vector.
-#[inline]
 fn ortho_tangent(n: [f32; 3]) -> [f32; 3] {
     if n[1].abs() < 0.9 {
         let tx: f32 = -n[2];

@@ -7,7 +7,6 @@ impl MeshAssetId {
     /// # Returns
     ///
     /// - `usize` - Prototype index in [`AssetMeshLibrary`].
-    #[inline]
     pub const fn index(self) -> usize {
         self as usize
     }
@@ -37,7 +36,6 @@ impl AssetMeshLibrary {
     /// # Returns
     ///
     /// - `&MeshPrototype` - Prototype quantization bounds and sub-mesh slices.
-    #[inline]
     pub fn prototype(&self, asset: MeshAssetId) -> &MeshPrototype {
         &self.get_prototypes()[asset.index()]
     }

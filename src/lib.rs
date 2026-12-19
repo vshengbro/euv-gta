@@ -1,9 +1,9 @@
 //! euv-gta
 //!
-//! Native Rust 3D open-world GTA-style coastal metropolis sandbox (`EuvGTA: Vice Coast`)
-//! powered by the `euv` Metal PBR engine, featuring 512x512 5-map PBR textures, Blender GLB
-//! and sculpted curved vehicle meshes, 32 dynamic GPU lights, 5-star police pursuit AI,
-//! drivable supercars, flyable helicopter, speedboat, 6 weapons, and open-world missions.
+//! Native Rust & WebAssembly 3D open-world GTA-style coastal metropolis sandbox
+//! (`EuvGTA: Vice Coast`) powered by the `euv` PBR engine, featuring 512x512 5-map PBR textures,
+//! 27 Blender PBR GLB assets, 32 dynamic GPU lights, 5-star police pursuit AI, drivable supercars,
+//! flyable helicopter, speedboat, 12 weapons, and open-world missions.
 
 mod app;
 mod asset;
@@ -43,18 +43,26 @@ pub use ui::*;
 pub use vehicle::*;
 pub use vfx::*;
 
+#[cfg(target_arch = "wasm32")]
+use std::cell::{Cell, RefCell};
 use std::{
     collections::HashMap,
     env::args,
     f32::consts::{FRAC_PI_2, PI, TAU},
-    ffi::c_void,
     mem::{swap, take},
-    num::NonZeroUsize,
     process::exit,
-    ptr::{null, null_mut},
-    slice::from_raw_parts_mut,
     str::SplitWhitespace,
     sync::{Arc, Mutex},
+};
+#[cfg(target_os = "macos")]
+use std::{
+    ffi::c_void,
+    ptr::{null, null_mut},
+    slice::from_raw_parts_mut,
+};
+#[cfg(not(target_arch = "wasm32"))]
+use std::{
+    num::NonZeroUsize,
     thread::{Scope, ScopedJoinHandle, available_parallelism, scope},
 };
 
@@ -66,4 +74,16 @@ use euv::{
     PlatformError, Point, PointerButton, PresentMode, PrincipledMaterial3D, QuantizedVertex3D,
     Rect, RenderConfig, Size, Style, TextureSlot3D, Vec3, Vertex3D, style,
 };
+#[cfg(target_arch = "wasm32")]
+use euv::{
+    KeyEvent, Modifiers, PointerDevice, PointerEvent, ViewportMetrics, WindowEvent, WindowId,
+};
+#[cfg(target_arch = "wasm32")]
+use js_sys::{Function, Reflect};
 use lombok_macros::*;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
+#[cfg(target_arch = "wasm32")]
+use web_sys::{
+    Document, DomRect, HtmlCanvasElement, KeyboardEvent, MouseEvent, WheelEvent, Window, window,
+};

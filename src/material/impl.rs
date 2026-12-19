@@ -7,7 +7,6 @@ impl MaterialId {
     /// # Returns
     ///
     /// - `usize` - Zero-based index in `0..MATERIAL_COUNT`.
-    #[inline]
     pub const fn index(self) -> usize {
         self as usize
     }
@@ -17,7 +16,6 @@ impl MaterialId {
     /// # Returns
     ///
     /// - `bool` - `true` for translucent ocean water.
-    #[inline]
     pub const fn is_translucent(self) -> bool {
         matches!(self, Self::OceanWater)
     }
@@ -27,7 +25,6 @@ impl MaterialId {
     /// # Returns
     ///
     /// - `bool` - `true` for emissive neon panels and lit skyscraper curtain walls.
-    #[inline]
     pub const fn is_emissive(self) -> bool {
         matches!(
             self,

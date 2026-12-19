@@ -11,7 +11,6 @@ use super::*;
 /// # Returns
 ///
 /// - `[f32; 3]` - Interpolated RGB color.
-#[inline]
 fn mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     let k: f32 = t.clamp(0.0, 1.0);
     [

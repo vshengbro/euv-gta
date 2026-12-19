@@ -58,7 +58,6 @@ unsafe extern "C" {
 /// # Returns
 ///
 /// - `bool` - `true` when held down.
-#[inline]
 pub(crate) fn key_down_ch(input: &InputState, lower: char) -> bool {
     input.is_key_down(KeyCode::Character(lower))
         || input.is_key_down(KeyCode::Character(lower.to_ascii_uppercase()))
@@ -74,7 +73,6 @@ pub(crate) fn key_down_ch(input: &InputState, lower: char) -> bool {
 /// # Returns
 ///
 /// - `bool` - `true` when just pressed.
-#[inline]
 pub(crate) fn key_just_ch(input: &InputState, lower: char) -> bool {
     input.is_key_just_pressed(KeyCode::Character(lower))
         || input.is_key_just_pressed(KeyCode::Character(lower.to_ascii_uppercase()))

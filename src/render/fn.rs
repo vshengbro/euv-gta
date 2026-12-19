@@ -5,7 +5,6 @@ use super::*;
 /// # Returns
 ///
 /// - `[f32; 16]` - Identity matrix.
-#[inline]
 pub(crate) fn identity_mat4() -> [f32; 16] {
     [
         1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
@@ -22,7 +21,6 @@ pub(crate) fn identity_mat4() -> [f32; 16] {
 /// # Returns
 ///
 /// - `[f32; 16]` - Product column-major 4x4 matrix.
-#[inline]
 pub(crate) fn mat4_mul(a: [f32; 16], b: [f32; 16]) -> [f32; 16] {
     let mut out: [f32; 16] = [0.0; 16];
     for col in 0..4_usize {
@@ -48,7 +46,6 @@ pub(crate) fn mat4_mul(a: [f32; 16], b: [f32; 16]) -> [f32; 16] {
 /// # Returns
 ///
 /// - `[f32; 16]` - Column-major 4x4 local wheel matrix.
-#[inline]
 pub(crate) fn wheel_local_mat4(hub: [f32; 3], steer_y: f32, spin_x: f32, radius: f32) -> [f32; 16] {
     let cy: f32 = steer_y.cos();
     let sy: f32 = steer_y.sin();
@@ -85,7 +82,6 @@ pub(crate) fn wheel_local_mat4(hub: [f32; 3], steer_y: f32, spin_x: f32, radius:
 /// # Returns
 ///
 /// - `[f32; 16]` - Column-major 4x4 model matrix.
-#[inline]
 pub(crate) fn trs_mat4(pos: [f32; 3], yaw: f32, scale: [f32; 3]) -> [f32; 16] {
     let c: f32 = yaw.cos();
     let s: f32 = yaw.sin();
@@ -122,7 +118,6 @@ pub(crate) fn trs_mat4(pos: [f32; 3], yaw: f32, scale: [f32; 3]) -> [f32; 16] {
 /// # Returns
 ///
 /// - `[f32; 16]` - Column-major 4x4 transform matrix.
-#[inline]
 pub(crate) fn yaw_pitch_roll_mat4(
     pos: [f32; 3],
     yaw: f32,
