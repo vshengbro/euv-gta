@@ -1,0 +1,570 @@
+use super::*;
+
+/// Encodes a unit 3D direction vector using octahedral signed 16-bit compression.
+///
+/// # Arguments
+///
+/// - `[f32; 3]` - Direction vector to normalize and encode.
+///
+/// # Returns
+///
+/// - `[i16; 2]` - Octahedral encoded XY components.
+#[inline]
+pub(crate) fn encode_octahedral_i16(v: [f32; 3]) -> [i16; 2] {
+    let len: f32 = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let n: [f32; 3] = if len > 1e-6 {
+        [v[0] / len, v[1] / len, v[2] / len]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let denom: f32 = n[0].abs() + n[1].abs() + n[2].abs();
+    let mut ox: f32 = if denom > 1e-6 { n[0] / denom } else { 0.0 };
+    let mut oy: f32 = if denom > 1e-6 { n[1] / denom } else { 0.0 };
+    if n[2] < 0.0 {
+        let sx: f32 = if ox >= 0.0 { 1.0 } else { -1.0 };
+        let sy: f32 = if oy >= 0.0 { 1.0 } else { -1.0 };
+        let nx: f32 = (1.0 - oy.abs()) * sx;
+        let ny: f32 = (1.0 - ox.abs()) * sy;
+        ox = nx;
+        oy = ny;
+    }
+    [
+        (ox.clamp(-1.0, 1.0) * 32767.0).round() as i16,
+        (oy.clamp(-1.0, 1.0) * 32767.0).round() as i16,
+    ]
+}
+
+/// Converts a 32-bit float into an IEEE 754 binary16 half-float bit pattern.
+///
+/// # Arguments
+///
+/// - `f32` - Single-precision floating-point value.
+///
+/// # Returns
+///
+/// - `u16` - Half-precision IEEE 754 bit pattern.
+#[inline]
+pub(crate) fn f32_to_f16(val: f32) -> u16 {
+    let bits: u32 = val.to_bits();
+    let sign: u16 = ((bits >> 16) & 0x8000) as u16;
+    let exp: i32 = ((bits >> 23) & 0xFF) as i32;
+    let frac: u32 = bits & 0x007F_FFFF;
+    if exp == 255 {
+        let qnan: u16 = if frac != 0 { 0x0200 } else { 0 };
+        let inf_bits: u16 = sign | 0x7C00;
+        return inf_bits | qnan;
+    }
+    let new_exp: i32 = exp - 127 + 15;
+    if new_exp >= 31 {
+        return sign | 0x7C00;
+    }
+    if new_exp <= 0 {
+        if new_exp < -10 {
+            return sign;
+        }
+        let mant: u32 = (frac | 0x0080_0000) >> (14 - new_exp);
+        return sign | (mant as u16);
+    }
+    sign | ((new_exp as u16) << 10) | ((frac >> 13) as u16)
+}
+
+/// Quantizes a local 3D position against `[min, min + extent]` into 16-bit unsigned coordinates.
+///
+/// # Arguments
+///
+/// - `[f32; 3]` - Local 3D position.
+/// - `[f32; 3]` - AABB minimum bound.
+/// - `[f32; 3]` - AABB positive extent.
+///
+/// # Returns
+///
+/// - `[u16; 3]` - Quantized position components.
+#[inline]
+pub(crate) fn quantize_pos(p: [f32; 3], bmin: [f32; 3], bext: [f32; 3]) -> [u16; 3] {
+    let qx: u16 = (((p[0] - bmin[0]) / bext[0].max(1e-4)).clamp(0.0, 1.0) * 65535.0).round() as u16;
+    let qy: u16 = (((p[1] - bmin[1]) / bext[1].max(1e-4)).clamp(0.0, 1.0) * 65535.0).round() as u16;
+    let qz: u16 = (((p[2] - bmin[2]) / bext[2].max(1e-4)).clamp(0.0, 1.0) * 65535.0).round() as u16;
+    [qx, qy, qz]
+}
+
+/// Computes a tangent vector orthogonal to `n`.
+///
+/// # Arguments
+///
+/// - `[f32; 3]` - Surface normal vector.
+///
+/// # Returns
+///
+/// - `[f32; 3]` - Unit tangent vector.
+#[inline]
+fn ortho_tangent(n: [f32; 3]) -> [f32; 3] {
+    if n[1].abs() < 0.9 {
+        let tx: f32 = -n[2];
+        let tz: f32 = n[0];
+        let inv: f32 = 1.0 / (tx * tx + tz * tz).sqrt().max(1e-5);
+        [tx * inv, 0.0, tz * inv]
+    } else {
+        [1.0, 0.0, 0.0]
+    }
+}
+
+/// Appends a unit cube `[-0.5, 0.5]^3` prototype to the global vertex/index buffers.
+///
+/// # Arguments
+///
+/// - `&mut Vec<QuantizedVertex3D>` - Global vertex buffer.
+/// - `&mut Vec<u32>` - Global index buffer.
+///
+/// # Returns
+///
+/// - `MeshPrototype` - Unit cube prototype metadata.
+fn pack_unit_box(verts: &mut Vec<QuantizedVertex3D>, inds: &mut Vec<u32>) -> MeshPrototype {
+    let bmin: [f32; 3] = [-0.5, -0.5, -0.5];
+    let bext: [f32; 3] = [1.0, 1.0, 1.0];
+    let base_vertex: u32 = verts.len() as u32;
+    let index_start: u32 = inds.len() as u32;
+    let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
+        (
+            [0.0, 1.0, 0.0],
+            [
+                [-0.5, 0.5, -0.5],
+                [-0.5, 0.5, 0.5],
+                [0.5, 0.5, 0.5],
+                [0.5, 0.5, -0.5],
+            ],
+        ),
+        (
+            [0.0, -1.0, 0.0],
+            [
+                [-0.5, -0.5, 0.5],
+                [-0.5, -0.5, -0.5],
+                [0.5, -0.5, -0.5],
+                [0.5, -0.5, 0.5],
+            ],
+        ),
+        (
+            [1.0, 0.0, 0.0],
+            [
+                [0.5, 0.5, 0.5],
+                [0.5, -0.5, 0.5],
+                [0.5, -0.5, -0.5],
+                [0.5, 0.5, -0.5],
+            ],
+        ),
+        (
+            [-1.0, 0.0, 0.0],
+            [
+                [-0.5, 0.5, -0.5],
+                [-0.5, -0.5, -0.5],
+                [-0.5, -0.5, 0.5],
+                [-0.5, 0.5, 0.5],
+            ],
+        ),
+        (
+            [0.0, 0.0, 1.0],
+            [
+                [-0.5, 0.5, 0.5],
+                [-0.5, -0.5, 0.5],
+                [0.5, -0.5, 0.5],
+                [0.5, 0.5, 0.5],
+            ],
+        ),
+        (
+            [0.0, 0.0, -1.0],
+            [
+                [0.5, 0.5, -0.5],
+                [0.5, -0.5, -0.5],
+                [-0.5, -0.5, -0.5],
+                [-0.5, 0.5, -0.5],
+            ],
+        ),
+    ];
+    let uvs: [[f32; 2]; 4] = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+    for (nrm, corners) in faces {
+        let local_base: u32 = verts.len() as u32 - base_vertex;
+        let enc_n: [i16; 2] = encode_octahedral_i16(nrm);
+        let enc_t: [i16; 2] = encode_octahedral_i16(ortho_tangent(nrm));
+        for i in 0..4_usize {
+            verts.push(QuantizedVertex3D::new(
+                quantize_pos(corners[i], bmin, bext),
+                0,
+                enc_n,
+                enc_t,
+                [f32_to_f16(uvs[i][0]), f32_to_f16(uvs[i][1])],
+                [255, 255, 255, 255],
+            ));
+        }
+        inds.extend_from_slice(&[
+            local_base,
+            local_base + 1,
+            local_base + 2,
+            local_base,
+            local_base + 2,
+            local_base + 3,
+        ]);
+    }
+    let slice: PackedSubMesh = PackedSubMesh::new(
+        ENTITY_MAT_INDEX,
+        false,
+        base_vertex,
+        index_start,
+        (inds.len() as u32) - index_start,
+    );
+    MeshPrototype::new(bmin, bext, vec![slice], 12)
+}
+
+/// Maps a Blender Principled BSDF material name to a textured 512x512 Vice Coast PBR [`MaterialId`].
+///
+/// # Arguments
+///
+/// - `&str` - Blender material name embedded in the `.glb` scene.
+///
+/// # Returns
+///
+/// - `Option<MaterialId>` - Matched textured PBR material, or `None` to import the Blender BSDF directly.
+fn map_blender_material_name(name: &str) -> Option<MaterialId> {
+    if name.starts_with(MAT_NAME_GLASS_SKYSCRAPER) {
+        Some(MaterialId::GlassSkyscraper)
+    } else if name.starts_with(MAT_NAME_ART_DECO_STUCCO) {
+        Some(MaterialId::ArtDecoStucco)
+    } else if name.starts_with(MAT_NAME_MARBLE_PLAZA) {
+        Some(MaterialId::MarblePlaza)
+    } else if name.starts_with(MAT_NAME_SIDEWALK_CONCRETE) {
+        Some(MaterialId::SidewalkConcrete)
+    } else if name.starts_with(MAT_NAME_BRICK_WAREHOUSE) {
+        Some(MaterialId::BrickWarehouse)
+    } else if name.starts_with(MAT_NAME_ASPHALT_ROAD) {
+        Some(MaterialId::AsphaltRoad)
+    } else if name.starts_with(MAT_NAME_CHROME_ALLOY) {
+        Some(MaterialId::ChromeAlloy)
+    } else if name.starts_with(MAT_NAME_RUBBER_TIRE) {
+        Some(MaterialId::RubberTire)
+    } else if name.starts_with(MAT_NAME_CAR_GLASS) {
+        Some(MaterialId::CarGlass)
+    } else if name.starts_with(MAT_NAME_CAR_PAINT_CRIMSON) {
+        Some(MaterialId::CarPaintCrimson)
+    } else if name.starts_with(MAT_NAME_CAR_PAINT_CYAN) {
+        Some(MaterialId::CarPaintCyan)
+    } else if name.starts_with(MAT_NAME_CAR_PAINT_GOLD) {
+        Some(MaterialId::CarPaintGold)
+    } else if name.starts_with(MAT_NAME_CAR_PAINT_POLICE) {
+        Some(MaterialId::CarPaintPolice)
+    } else if name.starts_with(MAT_NAME_NEON_PINK) {
+        Some(MaterialId::NeonPink)
+    } else if name.starts_with(MAT_NAME_NEON_CYAN) {
+        Some(MaterialId::NeonCyan)
+    } else if name.starts_with(MAT_NAME_NEON_GOLD) {
+        Some(MaterialId::NeonGold)
+    } else if name.starts_with(MAT_NAME_PALM_BARK) {
+        Some(MaterialId::PalmBark)
+    } else if name.starts_with(MAT_NAME_PALM_FROND) {
+        Some(MaterialId::PalmFrond)
+    } else if name.starts_with(MAT_NAME_STUNT_RAMP) {
+        Some(MaterialId::StuntRamp)
+    } else {
+        None
+    }
+}
+
+/// Parses an embedded Blender 5.3.0 `.glb` binary asset and packs all primitives with exact PBR material bindings.
+///
+/// # Arguments
+///
+/// - `&[u8]` - Raw Khronos `.glb` binary exported from Blender 5.3.0.
+/// - `&mut Vec<QuantizedVertex3D>` - Global vertex buffer.
+/// - `&mut Vec<u32>` - Global index buffer.
+/// - `&mut Vec<GpuMaterialData3D>` - Direct Blender Principled BSDF material table for unmapped materials.
+/// - `u32` - Starting GPU material index for `extra_materials`.
+///
+/// # Returns
+///
+/// - `MeshPrototype` - Packed multi-material Blender prototype metadata.
+fn pack_blender_glb(
+    glb_bytes: &[u8],
+    verts: &mut Vec<QuantizedVertex3D>,
+    inds: &mut Vec<u32>,
+    extra_materials: &mut Vec<GpuMaterialData3D>,
+    extra_base_idx: u32,
+) -> MeshPrototype {
+    let Ok(scene) = MemoryGltfResolver::parse_glb_bytes(glb_bytes) else {
+        return pack_unit_box(verts, inds);
+    };
+    let meshes: &[Mesh3D] = scene.get_meshes().as_slice();
+    let scene_mats: &[PrincipledMaterial3D] = scene.get_materials().as_slice();
+    if meshes.is_empty() {
+        return pack_unit_box(verts, inds);
+    }
+    let mut bmin: [f32; 3] = [f32::MAX; 3];
+    let mut bmax: [f32; 3] = [f32::MIN; 3];
+    for m in meshes {
+        for v in m.get_vertices() {
+            let p: Vec3 = v.get_position();
+            bmin[0] = bmin[0].min(p.get_x());
+            bmin[1] = bmin[1].min(p.get_y());
+            bmin[2] = bmin[2].min(p.get_z());
+            bmax[0] = bmax[0].max(p.get_x());
+            bmax[1] = bmax[1].max(p.get_y());
+            bmax[2] = bmax[2].max(p.get_z());
+        }
+    }
+    if bmin[0] > bmax[0] {
+        return pack_unit_box(verts, inds);
+    }
+    let bext: [f32; 3] = [
+        (bmax[0] - bmin[0]).max(0.05),
+        (bmax[1] - bmin[1]).max(0.05),
+        (bmax[2] - bmin[2]).max(0.05),
+    ];
+    let mut slices: Vec<PackedSubMesh> = Vec::with_capacity(meshes.len());
+    let mut total_tris: usize = 0;
+    for m in meshes {
+        let src_v: &[Vertex3D] = m.get_vertices().as_slice();
+        let src_i: &[[u32; 3]] = m.get_indices().as_slice();
+        if src_v.is_empty() || src_i.is_empty() {
+            continue;
+        }
+        let base_vertex: u32 = verts.len() as u32;
+        let index_start: u32 = inds.len() as u32;
+        for v in src_v {
+            let p: Vec3 = v.get_position();
+            let n: Vec3 = v.get_normal();
+            let nv: [f32; 3] = [n.get_x(), n.get_y(), n.get_z()];
+            let uv: [f32; 2] = v.get_uv0();
+            verts.push(QuantizedVertex3D::new(
+                quantize_pos([p.get_x(), p.get_y(), p.get_z()], bmin, bext),
+                0,
+                encode_octahedral_i16(nv),
+                encode_octahedral_i16(ortho_tangent(nv)),
+                [f32_to_f16(uv[0]), f32_to_f16(uv[1])],
+                v.get_color0(),
+            ));
+        }
+        for tri in src_i {
+            inds.extend_from_slice(tri);
+        }
+        let mat_ref: Option<&PrincipledMaterial3D> = m
+            .try_get_material_index()
+            .and_then(|idx: u32| scene_mats.get(idx as usize));
+        let (mat_idx, is_translucent): (u32, bool) = if let Some(p_mat) = mat_ref {
+            if let Some(mapped) = map_blender_material_name(p_mat.get_name().as_str()) {
+                (mapped.index() as u32, mapped.is_translucent())
+            } else {
+                let assigned: u32 = extra_base_idx + extra_materials.len() as u32;
+                let transl: bool = matches!(p_mat.get_alpha_mode(), AlphaMode3D::Blend);
+                extra_materials.push(p_mat.to_gpu_data());
+                (assigned, transl)
+            }
+        } else {
+            (MaterialId::ChromeAlloy.index() as u32, false)
+        };
+        total_tris += src_i.len();
+        slices.push(PackedSubMesh::new(
+            mat_idx,
+            is_translucent,
+            base_vertex,
+            index_start,
+            (src_i.len() * 3) as u32,
+        ));
+    }
+    MeshPrototype::new(bmin, bext, slices, total_tris)
+}
+
+/// Appends an axis-aligned box into a material bucket for static city terrain and roads.
+///
+/// # Arguments
+///
+/// - `&mut HashMap<MaterialId, (Vec<QuantizedVertex3D>, Vec<u32>)>` - Material vertex/index buckets.
+/// - `MaterialId` - Surface material.
+/// - `[f32; 3]` - Box minimum corner `(x, y, z)`.
+/// - `[f32; 3]` - Box maximum corner `(x, y, z)`.
+/// - `[f32; 3]` - World static AABB minimum.
+/// - `[f32; 3]` - World static AABB extent.
+/// - `f32` - UV tiling scale in meters per repeat.
+fn push_static_box(
+    buckets: &mut HashMap<MaterialId, (Vec<QuantizedVertex3D>, Vec<u32>)>,
+    mat: MaterialId,
+    lo: [f32; 3],
+    hi: [f32; 3],
+    bmin: [f32; 3],
+    bext: [f32; 3],
+    uv_tile: f32,
+) {
+    let (verts, inds): &mut (Vec<QuantizedVertex3D>, Vec<u32>) = buckets.entry(mat).or_default();
+    let dx: f32 = (hi[0] - lo[0]).abs();
+    let dy: f32 = (hi[1] - lo[1]).abs();
+    let dz: f32 = (hi[2] - lo[2]).abs();
+    let inv: f32 = 1.0 / uv_tile.max(0.5);
+    let faces: [BoxFaceSpec; 6] = [
+        (
+            [0.0, 1.0, 0.0],
+            [
+                [lo[0], hi[1], lo[2]],
+                [lo[0], hi[1], hi[2]],
+                [hi[0], hi[1], hi[2]],
+                [hi[0], hi[1], lo[2]],
+            ],
+            [dx * inv, dz * inv],
+            255,
+        ),
+        (
+            [0.0, -1.0, 0.0],
+            [
+                [lo[0], lo[1], hi[2]],
+                [lo[0], lo[1], lo[2]],
+                [hi[0], lo[1], lo[2]],
+                [hi[0], lo[1], hi[2]],
+            ],
+            [dx * inv, dz * inv],
+            175,
+        ),
+        (
+            [1.0, 0.0, 0.0],
+            [
+                [hi[0], hi[1], hi[2]],
+                [hi[0], lo[1], hi[2]],
+                [hi[0], lo[1], lo[2]],
+                [hi[0], hi[1], lo[2]],
+            ],
+            [dz * inv, dy * inv],
+            228,
+        ),
+        (
+            [-1.0, 0.0, 0.0],
+            [
+                [lo[0], hi[1], lo[2]],
+                [lo[0], lo[1], lo[2]],
+                [lo[0], lo[1], hi[2]],
+                [lo[0], hi[1], hi[2]],
+            ],
+            [dz * inv, dy * inv],
+            218,
+        ),
+        (
+            [0.0, 0.0, 1.0],
+            [
+                [lo[0], hi[1], hi[2]],
+                [lo[0], lo[1], hi[2]],
+                [hi[0], lo[1], hi[2]],
+                [hi[0], hi[1], hi[2]],
+            ],
+            [dx * inv, dy * inv],
+            238,
+        ),
+        (
+            [0.0, 0.0, -1.0],
+            [
+                [hi[0], hi[1], lo[2]],
+                [hi[0], lo[1], lo[2]],
+                [lo[0], lo[1], lo[2]],
+                [lo[0], hi[1], lo[2]],
+            ],
+            [dx * inv, dy * inv],
+            212,
+        ),
+    ];
+    for (nrm, corners, uv_s, shade) in faces {
+        if nrm[1] < -0.5 && lo[1] <= 0.02 {
+            continue;
+        }
+        let base: u32 = verts.len() as u32;
+        let enc_n: [i16; 2] = encode_octahedral_i16(nrm);
+        let enc_t: [i16; 2] = encode_octahedral_i16(ortho_tangent(nrm));
+        let uvs: [[f32; 2]; 4] = [
+            [0.0, 0.0],
+            [0.0, uv_s[1]],
+            [uv_s[0], uv_s[1]],
+            [uv_s[0], 0.0],
+        ];
+        for i in 0..4_usize {
+            verts.push(QuantizedVertex3D::new(
+                quantize_pos(corners[i], bmin, bext),
+                0,
+                enc_n,
+                enc_t,
+                [f32_to_f16(uvs[i][0]), f32_to_f16(uvs[i][1])],
+                [shade, shade, shade, 255],
+            ));
+        }
+        inds.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+}
+
+/// Builds the complete GPU mesh library from all 27 Blender 5.3.0 `.glb` models and static terrain.
+///
+/// # Arguments
+///
+/// - `&CityWorld` - Generated 3072m Vice Coast city layout.
+///
+/// # Returns
+///
+/// - `AssetMeshLibrary` - GPU-resident mesh library with zero-copy `Arc<GpuPbrMeshBuffer>`.
+pub(crate) fn build_asset_mesh_library(city: &CityWorld) -> AssetMeshLibrary {
+    let mut verts: Vec<QuantizedVertex3D> = Vec::with_capacity(340_000);
+    let mut inds: Vec<u32> = Vec::with_capacity(680_000);
+    let extra_base_idx: u32 = ENTITY_MAT_INDEX + 1;
+    let mut extra_materials: Vec<GpuMaterialData3D> = Vec::with_capacity(64);
+    let p_box: MeshPrototype = pack_unit_box(&mut verts, &mut inds);
+    let mut prototypes: Vec<MeshPrototype> = Vec::with_capacity(28);
+    prototypes.push(p_box);
+    for &(_name, glb_bytes) in &ALL_BLENDER_GLBS {
+        let proto: MeshPrototype = pack_blender_glb(
+            glb_bytes,
+            &mut verts,
+            &mut inds,
+            &mut extra_materials,
+            extra_base_idx,
+        );
+        prototypes.push(proto);
+    }
+    let static_bmin: [f32; 3] = [-1800.0, -8.0, -1800.0];
+    let static_bext: [f32; 3] = [3600.0, 260.0, 3600.0];
+    let mut buckets: HashMap<MaterialId, (Vec<QuantizedVertex3D>, Vec<u32>)> = HashMap::new();
+    for piece in city.get_static_boxes() {
+        push_static_box(
+            &mut buckets,
+            piece.get_material(),
+            piece.get_min(),
+            piece.get_max(),
+            static_bmin,
+            static_bext,
+            piece.get_uv_scale(),
+        );
+    }
+    let mut static_slices: Vec<PackedSubMesh> = Vec::with_capacity(buckets.len());
+    let mut static_triangles: usize = 0;
+    for &mat in &ALL_MATERIALS {
+        if let Some((bv, bi)) = buckets.remove(&mat) {
+            if bi.is_empty() {
+                continue;
+            }
+            let base_vertex: u32 = verts.len() as u32;
+            let index_start: u32 = inds.len() as u32;
+            let count: u32 = bi.len() as u32;
+            verts.extend_from_slice(&bv);
+            inds.extend_from_slice(&bi);
+            static_triangles += bi.len() / 3;
+            static_slices.push(PackedSubMesh::new(
+                mat.index() as u32,
+                mat.is_translucent(),
+                base_vertex,
+                index_start,
+                count,
+            ));
+        }
+    }
+    let mut buf: GpuPbrMeshBuffer = GpuPbrMeshBuffer::default();
+    buf.set_revision(1);
+    buf.set_vertices(verts);
+    buf.set_indices(inds);
+    buf.set_mesh_bounds_min(vec![[static_bmin[0], static_bmin[1], static_bmin[2], 0.0]]);
+    buf.set_mesh_bounds_extent(vec![[static_bext[0], static_bext[1], static_bext[2], 0.0]]);
+    AssetMeshLibrary {
+        prototypes,
+        extra_materials,
+        static_slices,
+        static_bounds_min: static_bmin,
+        static_bounds_extent: static_bext,
+        static_triangles,
+        gpu_buffer: Arc::new(buf),
+    }
+}

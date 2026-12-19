@@ -1,0 +1,759 @@
+use super::*;
+
+impl GpuCityRenderer {
+    /// Synthesizes all 24 512x512 seamless PBR materials and loads all 23 Blender 5.3.0 GLB assets.
+    ///
+    /// # Arguments
+    ///
+    /// - `&CityWorld` - Generated 3072m Vice Coast city world.
+    /// - `bool` - When `true`, skips expensive 512x512 CPU texture synthesis for headless tests.
+    ///
+    /// # Returns
+    ///
+    /// - `Self` - Ready-to-render hardware PBR city renderer.
+    pub fn create(city: &CityWorld, headless: bool) -> Self {
+        let (mut materials, pending_mip_uploads): (
+            Vec<GpuMaterialData3D>,
+            Vec<GpuTextureMipUpload>,
+        ) = build_all_pbr_assets(headless);
+        let mut entity_mat: PrincipledMaterial3D = PrincipledMaterial3D::default();
+        entity_mat.set_name(RENDER_ENTITY_MAT_NAME.to_string());
+        entity_mat.set_base_color_factor([1.0, 1.0, 1.0, 1.0]);
+        entity_mat.set_metallic_factor(0.12);
+        entity_mat.set_roughness_factor(0.42);
+        entity_mat.set_alpha_mode(AlphaMode3D::Opaque);
+        materials.push(entity_mat.to_gpu_data());
+        let assets: AssetMeshLibrary = AssetMeshLibrary::build(city);
+        materials.extend(assets.get_extra_materials().iter().copied());
+        Self {
+            assets,
+            base_materials: materials,
+            pending_mip_uploads,
+            prev_view_proj: identity_mat4(),
+            last_view_proj: identity_mat4(),
+        }
+    }
+
+    /// Emits a prototype mesh instance using its baked sub-mesh material slices.
+    ///
+    /// # Arguments
+    ///
+    /// - `MeshAssetId` - Resident mesh prototype.
+    /// - `[f32; 16]` - Column-major 4x4 world transform.
+    /// - `&mut Vec<GpuPbrInstance3D>` - Frame instance list.
+    /// - `&mut Vec<GpuPbrDrawBatch>` - Frame draw batch list.
+    /// - `&mut usize` - Running triangle count accumulator.
+    fn emit_prototype(
+        &self,
+        id: MeshAssetId,
+        model: [f32; 16],
+        instances: &mut Vec<GpuPbrInstance3D>,
+        batches: &mut Vec<GpuPbrDrawBatch>,
+        tri_count: &mut usize,
+    ) {
+        let proto: &MeshPrototype = self.get_assets().prototype(id);
+        let bmin: [f32; 3] = proto.get_bounds_min();
+        let bext: [f32; 3] = proto.get_bounds_extent();
+        let inst_idx: u32 = instances.len() as u32;
+        instances.push(GpuPbrInstance3D::new(
+            model,
+            [bmin[0], bmin[1], bmin[2], 0.0],
+            [bext[0], bext[1], bext[2], 0.0],
+            [0, 0, 0, 0],
+        ));
+        *tri_count += proto.get_triangle_count();
+        for slice in proto.get_slices() {
+            let mut b: GpuPbrDrawBatch = GpuPbrDrawBatch::default();
+            b.set_index_start(slice.get_index_start());
+            b.set_index_count(slice.get_index_count());
+            b.set_base_vertex(slice.get_base_vertex());
+            b.set_instance_start(inst_idx);
+            b.set_instance_count(1);
+            b.set_material_index(slice.get_material_index());
+            let pso: u8 = if slice.get_is_translucent() {
+                PBR_PSO_VARIANT_ALPHA_BLEND
+            } else {
+                PBR_PSO_VARIANT_OPAQUE
+            };
+            b.set_pso_variant(pso);
+            b.set_sort_key(if slice.get_is_translucent() {
+                (1_u64 << 60) | slice.get_material_index() as u64
+            } else {
+                slice.get_material_index() as u64
+            });
+            b.set_lod_level(0);
+            batches.push(b);
+        }
+    }
+
+    /// Emits a colored unit box instance using a cached solid-color PBR material.
+    ///
+    /// # Arguments
+    ///
+    /// - `[f32; 16]` - World transform matrix.
+    /// - `u32` - Material index.
+    /// - `bool` - Whether alpha-blended translucency sorting is required.
+    /// - `&mut Vec<GpuPbrInstance3D>` - Frame instance list.
+    /// - `&mut Vec<GpuPbrDrawBatch>` - Frame draw batch list.
+    /// - `&mut usize` - Running triangle count accumulator.
+    fn emit_box(
+        &self,
+        model: [f32; 16],
+        mat_idx: u32,
+        translucent: bool,
+        instances: &mut Vec<GpuPbrInstance3D>,
+        batches: &mut Vec<GpuPbrDrawBatch>,
+        tri_count: &mut usize,
+    ) {
+        let proto: &MeshPrototype = self.get_assets().prototype(MeshAssetId::UnitBox);
+        let bmin: [f32; 3] = proto.get_bounds_min();
+        let bext: [f32; 3] = proto.get_bounds_extent();
+        let inst_idx: u32 = instances.len() as u32;
+        instances.push(GpuPbrInstance3D::new(
+            model,
+            [bmin[0], bmin[1], bmin[2], 0.0],
+            [bext[0], bext[1], bext[2], 0.0],
+            [0, 0, 0, 0],
+        ));
+        *tri_count += 12;
+        if let Some(slice) = proto.get_slices().first() {
+            let mut b: GpuPbrDrawBatch = GpuPbrDrawBatch::default();
+            b.set_index_start(slice.get_index_start());
+            b.set_index_count(slice.get_index_count());
+            b.set_base_vertex(slice.get_base_vertex());
+            b.set_instance_start(inst_idx);
+            b.set_instance_count(1);
+            b.set_material_index(mat_idx);
+            b.set_pso_variant(if translucent {
+                PBR_PSO_VARIANT_ALPHA_BLEND
+            } else {
+                PBR_PSO_VARIANT_OPAQUE
+            });
+            b.set_sort_key(if translucent {
+                (1_u64 << 60) | mat_idx as u64
+            } else {
+                mat_idx as u64
+            });
+            b.set_lod_level(0);
+            batches.push(b);
+        }
+    }
+
+    /// Resolves or inserts a deduplicated solid-color PBR material for dynamic props and VFX.
+    ///
+    /// # Arguments
+    ///
+    /// - `&mut Vec<GpuMaterialData3D>` - Frame material buffer.
+    /// - `&mut HashMap<(u8, u8, u8, u8), u32>` - Deduplication cache.
+    /// - `[f32; 3]` - Linear RGB color.
+    /// - `f32` - Emissive glow intensity.
+    ///
+    /// # Returns
+    ///
+    /// - `u32` - Assigned material index.
+    fn resolve_color_mat(
+        materials: &mut Vec<GpuMaterialData3D>,
+        cache: &mut HashMap<(u8, u8, u8, u8), u32>,
+        rgb: [f32; 3],
+        emissive: f32,
+    ) -> u32 {
+        let key: (u8, u8, u8, u8) = (
+            (rgb[0].clamp(0.0, 1.0) * 255.0) as u8,
+            (rgb[1].clamp(0.0, 1.0) * 255.0) as u8,
+            (rgb[2].clamp(0.0, 1.0) * 255.0) as u8,
+            (emissive.clamp(0.0, 4.0) * 60.0) as u8,
+        );
+        if let Some(&idx) = cache.get(&key) {
+            return idx;
+        }
+        let mut mat: PrincipledMaterial3D = PrincipledMaterial3D::default();
+        mat.set_base_color_factor([rgb[0], rgb[1], rgb[2], 1.0]);
+        mat.set_metallic_factor(0.08);
+        mat.set_roughness_factor(0.45);
+        if emissive > 0.05 {
+            mat.set_emissive_factor([rgb[0] * emissive, rgb[1] * emissive, rgb[2] * emissive]);
+        }
+        mat.set_alpha_mode(AlphaMode3D::Opaque);
+        let idx: u32 = materials.len() as u32;
+        materials.push(mat.to_gpu_data());
+        let _: Option<u32> = cache.insert(key, idx);
+        idx
+    }
+
+    /// Submits a zero-copy 1:1 Retina hardware Metal PBR pass for the entire 3072m Vice Coast world.
+    ///
+    /// # Arguments
+    ///
+    /// - `&mut GameRenderContext<'_>` - Active `euv` frame render context.
+    /// - `RenderWorldView<'_>` - Read-only references to city, vehicles, NPCs, combat, VFX, and street props.
+    /// - `CityRenderParams` - Frame viewport, camera, weather, time, and mission state.
+    ///
+    /// # Returns
+    ///
+    /// - `RenderStats` - Frame draw-batch, instance, triangle, and light telemetry.
+    pub fn submit(
+        &mut self,
+        ctx: &mut GameRenderContext<'_>,
+        world: RenderWorldView<'_>,
+        params: CityRenderParams,
+    ) -> RenderStats {
+        let city: &CityWorld = world.get_city();
+        let vehicles: &VehicleSystem = world.get_vehicles();
+        let npcs: &NpcSystem = world.get_npcs();
+        let combat: &CombatSystem = world.get_combat();
+        let vfx: &VfxSystem = world.get_vfx();
+        let cam: CameraParams = params.get_camera();
+        let eye: [f32; 3] = cam.get_eye();
+        let scale: f32 = ctx.scale_factor();
+        let vp_w: f32 = params.get_vp_w();
+        let vp_h: f32 = params.get_vp_h();
+        let target_w: u32 = ((vp_w * scale).round() as u32).clamp(64, 16384);
+        let target_h: u32 = ((vp_h * scale).round() as u32).clamp(64, 16384);
+        let aspect: f32 = (target_w as f32 / target_h.max(1) as f32).max(0.1);
+        let view_proj: [f32; 16] = build_view_proj(
+            eye,
+            cam.get_forward(),
+            aspect,
+            cam.get_fov_deg().clamp(55.0, 96.0).to_radians(),
+            RENDER_NEAR_PLANE,
+            2400.0,
+        );
+        let prev_vp: [f32; 16] = self.get_prev_view_proj();
+        self.set_prev_view_proj(view_proj);
+        self.set_last_view_proj(view_proj);
+        let atmo: AtmosphereParams = compute_atmosphere(
+            params.get_time_of_day(),
+            params.get_weather(),
+            params.get_lightning_flash(),
+        );
+        let local_lights: Vec<GpuPackedLocalLight> = collect_city_local_lights(
+            city,
+            vehicles,
+            combat,
+            vfx,
+            eye,
+            params.get_player_pos(),
+            params.get_time_of_day(),
+        );
+        let light_count: usize = local_lights.len();
+        let mut pbr: Box<GpuPbrScenePass> = GameRenderContext::take_recycled_pbr_scene_pass();
+        pbr.set_target_width(target_w);
+        pbr.set_target_height(target_h);
+        pbr.set_view_proj(view_proj);
+        pbr.set_prev_view_proj(prev_vp);
+        pbr.set_camera_pos_exposure([eye[0], eye[1], eye[2], atmo.get_exposure()]);
+        let sun_dir: [f32; 3] = atmo.get_sun_dir();
+        pbr.set_sun_dir_fog([sun_dir[0], sun_dir[1], sun_dir[2], atmo.get_fog_density()]);
+        let sun_col: [f32; 3] = atmo.get_sun_color();
+        pbr.set_sun_color_ambient([
+            sun_col[0],
+            sun_col[1],
+            sun_col[2],
+            atmo.get_ambient_strength(),
+        ]);
+        let sky_h: [f32; 3] = atmo.get_sky_horizon();
+        pbr.set_sky_horizon_tod([sky_h[0], sky_h[1], sky_h[2], params.get_time_of_day()]);
+        let sky_z: [f32; 3] = atmo.get_sky_zenith();
+        pbr.set_sky_zenith_agx([sky_z[0], sky_z[1], sky_z[2], 1.0]);
+        pbr.set_ibl_sh(atmo.get_ibl_sh());
+        pbr.set_local_lights(local_lights);
+        pbr.set_debug_view_mode(0);
+        if !self.get_pending_mip_uploads().is_empty() {
+            let uploads: Vec<GpuTextureMipUpload> = take(self.get_mut_pending_mip_uploads());
+            pbr.set_texture_uploads(uploads);
+        } else {
+            pbr.get_mut_texture_uploads().clear();
+        }
+        let mut frame_materials: Vec<GpuMaterialData3D> = self.get_base_materials().clone();
+        let wetness: f32 = atmo.get_wetness();
+        if wetness > 0.05 {
+            for mat_id in [
+                MaterialId::AsphaltRoad,
+                MaterialId::AsphaltCrosswalk,
+                MaterialId::SidewalkConcrete,
+            ] {
+                if let Some(m) = frame_materials.get_mut(mat_id.index()) {
+                    let mut p0: [f32; 4] = m.get_pbr_ior_specular();
+                    p0[1] = (p0[1] * (1.0 - wetness * 0.78)).max(0.10);
+                    m.set_pbr_ior_specular(p0);
+                    let mut sc: [f32; 4] = m.get_specular_color_clearcoat();
+                    sc[3] = (sc[3] + wetness * 0.85).min(1.0);
+                    m.set_specular_color_clearcoat(sc);
+                    let mut cc: [f32; 4] = m.get_clearcoat_normal_occ_trans();
+                    cc[0] = 0.06;
+                    m.set_clearcoat_normal_occ_trans(cc);
+                }
+            }
+        }
+        let mut color_cache: HashMap<(u8, u8, u8, u8), u32> = HashMap::with_capacity(64);
+        let mut frame_instances: Vec<GpuPbrInstance3D> = Vec::with_capacity(1400);
+        let mut frame_batches: Vec<GpuPbrDrawBatch> = Vec::with_capacity(2800);
+        let mut tri_count: usize = self.get_assets().get_static_triangles();
+        let smin: [f32; 3] = self.get_assets().get_static_bounds_min();
+        let sext: [f32; 3] = self.get_assets().get_static_bounds_extent();
+        frame_instances.push(GpuPbrInstance3D::new(
+            identity_mat4(),
+            [smin[0], smin[1], smin[2], 0.0],
+            [sext[0], sext[1], sext[2], 0.0],
+            [0, 0, 0, 0],
+        ));
+        for slice in self.get_assets().get_static_slices() {
+            let mut b: GpuPbrDrawBatch = GpuPbrDrawBatch::default();
+            b.set_index_start(slice.get_index_start());
+            b.set_index_count(slice.get_index_count());
+            b.set_base_vertex(slice.get_base_vertex());
+            b.set_instance_start(0);
+            b.set_instance_count(1);
+            b.set_material_index(slice.get_material_index());
+            b.set_pso_variant(if slice.get_is_translucent() {
+                PBR_PSO_VARIANT_ALPHA_BLEND
+            } else {
+                PBR_PSO_VARIANT_OPAQUE
+            });
+            b.set_sort_key(if slice.get_is_translucent() {
+                (1_u64 << 60) | slice.get_material_index() as u64
+            } else {
+                slice.get_material_index() as u64
+            });
+            b.set_lod_level(0);
+            frame_batches.push(b);
+        }
+        let bldg_cull_sq: f32 = 1150.0 * 1150.0;
+        for bldg in city.get_buildings() {
+            let bp: [f32; 3] = bldg.get_pos();
+            let d2: f32 = (bp[0] - eye[0]).powi(2) + (bp[2] - eye[2]).powi(2);
+            if d2 > bldg_cull_sq {
+                continue;
+            }
+            let model: [f32; 16] = trs_mat4(bp, bldg.get_yaw(), bldg.get_scale());
+            self.emit_prototype(
+                bldg.get_mesh(),
+                model,
+                &mut frame_instances,
+                &mut frame_batches,
+                &mut tri_count,
+            );
+        }
+        let prop_cull_sq: f32 = 420.0 * 420.0;
+        for prop in city.get_props() {
+            let pp: [f32; 3] = prop.get_pos();
+            let d2: f32 = (pp[0] - eye[0]).powi(2) + (pp[2] - eye[2]).powi(2);
+            if d2 > prop_cull_sq {
+                continue;
+            }
+            let model: [f32; 16] = trs_mat4(pp, prop.get_yaw(), [prop.get_scale(); 3]);
+            self.emit_prototype(
+                prop.get_mesh(),
+                model,
+                &mut frame_instances,
+                &mut frame_batches,
+                &mut tri_count,
+            );
+        }
+        for sp in world.get_street_props() {
+            let p: [f32; 3] = sp.get_pos();
+            let d2: f32 = (p[0] - eye[0]).powi(2) + (p[2] - eye[2]).powi(2);
+            if d2 > 180.0 * 180.0 {
+                continue;
+            }
+            let col: [f32; 4] = sp.get_color();
+            let mat: u32 = Self::resolve_color_mat(
+                &mut frame_materials,
+                &mut color_cache,
+                [col[0], col[1], col[2]],
+                0.0,
+            );
+            let s: [f32; 3] = sp.get_scale();
+            let m: [f32; 16] = yaw_pitch_roll_mat4(p, sp.get_rot_y(), sp.get_tilt(), 0.0, 1.0);
+            let sm: [f32; 16] = mat4_mul(m, trs_mat4([0.0; 3], 0.0, s));
+            self.emit_box(
+                sm,
+                mat,
+                false,
+                &mut frame_instances,
+                &mut frame_batches,
+                &mut tri_count,
+            );
+        }
+        for v in vehicles.get_vehicles() {
+            let vp: [f32; 3] = v.get_pos();
+            let d2: f32 = (vp[0] - eye[0]).powi(2) + (vp[2] - eye[2]).powi(2);
+            if d2 > 520.0 * 520.0 {
+                continue;
+            }
+            self.emit_vehicle(
+                v,
+                &mut frame_materials,
+                &mut color_cache,
+                &mut frame_instances,
+                &mut frame_batches,
+                &mut tri_count,
+            );
+        }
+        for p in npcs.get_peds() {
+            if !p.get_alive() && p.get_ragdoll_timer() <= 0.0 {
+                continue;
+            }
+            let pp: [f32; 3] = p.get_pos();
+            let d2: f32 = (pp[0] - eye[0]).powi(2) + (pp[2] - eye[2]).powi(2);
+            if d2 > 220.0 * 220.0 {
+                continue;
+            }
+            let char_mesh: MeshAssetId = match p.get_role() {
+                PedRole::Officer => MeshAssetId::CharPolice,
+                PedRole::BountyTarget => MeshAssetId::CharTrevor,
+                PedRole::Civilian => MeshAssetId::CharCivilian,
+            };
+            let ragdoll: bool = p.get_ragdoll_timer() > 0.0;
+            self.emit_blender_character(
+                char_mesh,
+                (pp, [p.get_yaw(), p.get_walk_phase()]),
+                (p.get_role() != PedRole::Civilian, ragdoll),
+                &mut frame_instances,
+                &mut frame_batches,
+                &mut tri_count,
+            );
+        }
+        if params.get_draw_player_body() {
+            let hero_mesh: MeshAssetId = match params.get_player_protagonist() {
+                Protagonist::Michael => MeshAssetId::CharMichael,
+                Protagonist::Franklin => MeshAssetId::CharFranklin,
+                Protagonist::Trevor => MeshAssetId::CharTrevor,
+            };
+            self.emit_blender_character(
+                hero_mesh,
+                (
+                    params.get_player_pos(),
+                    [params.get_player_yaw(), params.get_player_walk_cycle()],
+                ),
+                (true, false),
+                &mut frame_instances,
+                &mut frame_batches,
+                &mut tri_count,
+            );
+        }
+        for svc in city.get_services() {
+            let sp: [f32; 3] = svc.get_pos();
+            let pulse: f32 = 1.0 + (params.get_anim_time() * 3.5).sin() * 0.18;
+            let mat: u32 = MaterialId::NeonCyan.index() as u32;
+            let ring: [f32; 16] = trs_mat4(
+                [sp[0], sp[1] + 0.15, sp[2]],
+                params.get_anim_time(),
+                [2.4 * pulse, 0.14, 2.4 * pulse],
+            );
+            self.emit_box(
+                ring,
+                mat,
+                false,
+                &mut frame_instances,
+                &mut frame_batches,
+                &mut tri_count,
+            );
+        }
+        if let Some(mission) = params.get_active_mission() {
+            let tp: [f32; 3] = mission.get_target_pos();
+            let beacon_mat: u32 = MaterialId::NeonPink.index() as u32;
+            let beam: [f32; 16] = trs_mat4(
+                [tp[0], 22.0, tp[2]],
+                params.get_anim_time() * 1.5,
+                [2.0, 44.0, 2.0],
+            );
+            self.emit_box(
+                beam,
+                beacon_mat,
+                false,
+                &mut frame_instances,
+                &mut frame_batches,
+                &mut tri_count,
+            );
+        }
+        let proj_mat: u32 = MaterialId::NeonGold.index() as u32;
+        for proj in combat.get_projectiles() {
+            let sz: f32 = if proj.get_explosive() { 0.45 } else { 0.18 };
+            let m: [f32; 16] = trs_mat4(proj.get_pos(), 0.0, [sz, sz, sz * 2.2]);
+            self.emit_box(
+                m,
+                proj_mat,
+                false,
+                &mut frame_instances,
+                &mut frame_batches,
+                &mut tri_count,
+            );
+        }
+        for pt in vfx.get_particles() {
+            let frac: f32 = (1.0 - pt.get_age() / pt.get_lifetime().max(0.01)).clamp(0.0, 1.0);
+            let s: f32 = pt.get_size() * (0.4 + frac * 0.8);
+            let pmat: u32 = Self::resolve_color_mat(
+                &mut frame_materials,
+                &mut color_cache,
+                pt.get_color(),
+                1.2 * frac,
+            );
+            let m: [f32; 16] = trs_mat4(pt.get_pos(), pt.get_age() * 3.0, [s, s, s]);
+            self.emit_box(
+                m,
+                pmat,
+                false,
+                &mut frame_instances,
+                &mut frame_batches,
+                &mut tri_count,
+            );
+        }
+        let rain_intensity: f32 = params.get_weather().rain_intensity();
+        if rain_intensity > 0.05 {
+            let rain_mat: u32 = Self::resolve_color_mat(
+                &mut frame_materials,
+                &mut color_cache,
+                [0.72, 0.84, 0.96],
+                0.35,
+            );
+            let count: usize = (rain_intensity * 90.0) as usize;
+            let t: f32 = params.get_anim_time();
+            for i in 0..count {
+                let fi: f32 = i as f32;
+                let rx: f32 = eye[0] + ((fi * 17.3).sin()) * 26.0;
+                let rz: f32 = eye[2] + ((fi * 31.7).cos()) * 26.0;
+                let fall: f32 = (t * 28.0 + fi * 3.9) % 24.0;
+                let ry: f32 = eye[1] + 16.0 - fall;
+                let rm: [f32; 16] = trs_mat4([rx, ry, rz], 0.0, [0.025, 0.95, 0.025]);
+                self.emit_box(
+                    rm,
+                    rain_mat,
+                    false,
+                    &mut frame_instances,
+                    &mut frame_batches,
+                    &mut tri_count,
+                );
+            }
+        }
+        frame_batches.sort_unstable_by_key(|b: &GpuPbrDrawBatch| b.get_sort_key());
+        let batch_count: usize = frame_batches.len();
+        let inst_count: usize = frame_instances.len();
+        pbr.set_materials(frame_materials);
+        pbr.set_instances(frame_instances);
+        pbr.set_draw_batches(frame_batches);
+        pbr.set_mesh_buffer(Arc::clone(self.get_assets().get_gpu_buffer()));
+        ctx.submit_gpu_scene_pass(
+            Rect::new(0.0, 0.0, vp_w, vp_h),
+            DirectGpuScenePass::PbrScene(pbr),
+        );
+        RenderStats::new(tri_count, batch_count, inst_count, light_count)
+    }
+
+    /// Emits a Blender 5.3.0 vehicle chassis, 4 spinning/steering Blender alloy wheels, and lights/rotors.
+    ///
+    /// # Arguments
+    ///
+    /// - `&Vehicle` - Vehicle to draw.
+    /// - `&mut Vec<GpuMaterialData3D>` - Frame material buffer.
+    /// - `&mut HashMap<(u8, u8, u8, u8), u32>` - Color material cache.
+    /// - `&mut Vec<GpuPbrInstance3D>` - Frame instance list.
+    /// - `&mut Vec<GpuPbrDrawBatch>` - Frame draw batch list.
+    /// - `&mut usize` - Running triangle count.
+    fn emit_vehicle(
+        &self,
+        v: &Vehicle,
+        materials: &mut Vec<GpuMaterialData3D>,
+        cache: &mut HashMap<(u8, u8, u8, u8), u32>,
+        instances: &mut Vec<GpuPbrInstance3D>,
+        batches: &mut Vec<GpuPbrDrawBatch>,
+        tri_count: &mut usize,
+    ) {
+        let vp: [f32; 3] = v.get_pos();
+        let body_pos: [f32; 3] = [vp[0], vp[1] + v.get_suspension_offset(), vp[2]];
+        let body_model: [f32; 16] =
+            yaw_pitch_roll_mat4(body_pos, v.get_yaw(), v.get_pitch(), v.get_roll(), 1.0);
+        self.emit_prototype(
+            v.get_kind().prototype(),
+            body_model,
+            instances,
+            batches,
+            tri_count,
+        );
+        if v.get_kind().has_wheels() {
+            let base_model: [f32; 16] =
+                yaw_pitch_roll_mat4(vp, v.get_yaw(), v.get_pitch(), v.get_roll(), 1.0);
+            let hubs: [[f32; 3]; 4] = v.get_kind().wheel_hubs();
+            let rad: f32 = v.get_kind().wheel_radius();
+            let spin: f32 = v.get_wheel_spin();
+            let steer: f32 = v.get_wheel_steer();
+            for (wi, hub) in hubs.iter().enumerate() {
+                let st: f32 = if wi < 2 { steer } else { 0.0 };
+                let local_m: [f32; 16] = wheel_local_mat4(*hub, st, spin, rad);
+                let world_m: [f32; 16] = mat4_mul(base_model, local_m);
+                self.emit_prototype(
+                    MeshAssetId::AlloyWheel,
+                    world_m,
+                    instances,
+                    batches,
+                    tri_count,
+                );
+            }
+        }
+        if v.get_kind() == VehicleKind::Police {
+            let flash_red: bool = v.get_siren_on() && v.get_siren_phase().sin() >= 0.0;
+            let bar_col: [f32; 3] = if !v.get_siren_on() {
+                [0.2, 0.4, 0.8]
+            } else if flash_red {
+                [1.0, 0.12, 0.14]
+            } else {
+                [0.12, 0.42, 1.0]
+            };
+            let bar_mat: u32 = Self::resolve_color_mat(
+                materials,
+                cache,
+                bar_col,
+                if v.get_siren_on() { 3.2 } else { 0.2 },
+            );
+            let bar_m: [f32; 16] =
+                trs_mat4([vp[0], vp[1] + 1.58, vp[2]], v.get_yaw(), [1.1, 0.16, 0.28]);
+            self.emit_box(bar_m, bar_mat, false, instances, batches, tri_count);
+        } else if v.get_kind() == VehicleKind::Helicopter {
+            let blade_mat: u32 = MaterialId::RubberTire.index() as u32;
+            let mast_top: [f32; 3] = [vp[0], vp[1] + 2.92, vp[2]];
+            for bi in 0..5_usize {
+                let ang: f32 = v.get_yaw() + v.get_rotor_angle() + (bi as f32) * (TAU / 5.0);
+                let bx: f32 = mast_top[0] + ang.sin() * 2.65;
+                let bz: f32 = mast_top[2] + ang.cos() * 2.65;
+                let bm: [f32; 16] = trs_mat4([bx, mast_top[1], bz], ang, [0.22, 0.04, 5.2]);
+                self.emit_box(bm, blade_mat, false, instances, batches, tri_count);
+            }
+        }
+        let _: u32 = ENTITY_MAT_INDEX;
+    }
+
+    /// Emits a sculpted Blender 5.3.0 character torso with hierarchical 2-bone FK anatomical arms and legs.
+    ///
+    /// # Arguments
+    ///
+    /// - `MeshAssetId` - Blender character torso prototype (`CharMichael`, `CharFranklin`, `CharTrevor`, `CharPolice`, `CharCivilian`).
+    /// - `([f32; 3], [f32; 2])` - `(foot_position, [yaw, walk_phase])`.
+    /// - `(bool, bool)` - `(armed, ragdoll)` character combat and physics flags.
+    /// - `&mut Vec<GpuPbrInstance3D>` - Frame instances.
+    /// - `&mut Vec<GpuPbrDrawBatch>` - Frame draw batches.
+    /// - `&mut usize` - Running triangle count.
+    fn emit_blender_character(
+        &self,
+        char_mesh: MeshAssetId,
+        pose: ([f32; 3], [f32; 2]),
+        flags: (bool, bool),
+        instances: &mut Vec<GpuPbrInstance3D>,
+        batches: &mut Vec<GpuPbrDrawBatch>,
+        tri_count: &mut usize,
+    ) {
+        let (armed, ragdoll): (bool, bool) = flags;
+        let (pos, anim): ([f32; 3], [f32; 2]) = pose;
+        let yaw: f32 = anim[0];
+        let phase: f32 = anim[1];
+        let s_ph: f32 = phase.sin();
+        let c_ph: f32 = phase.cos();
+        let bob: f32 = if ragdoll { 0.18 } else { s_ph.abs() * 0.04 };
+        let pitch: f32 = if ragdoll { FRAC_PI_2 } else { 0.0 };
+        let roll: f32 = if ragdoll { 0.0 } else { s_ph * 0.03 };
+        let root_m: [f32; 16] =
+            yaw_pitch_roll_mat4([pos[0], pos[1] + bob, pos[2]], yaw, pitch, roll, 1.0);
+        self.emit_prototype(char_mesh, root_m, instances, batches, tri_count);
+        let l_thigh_p: f32 = if ragdoll { -0.35 } else { s_ph * 0.62 };
+        let r_thigh_p: f32 = if ragdoll { 0.25 } else { -s_ph * 0.62 };
+        let l_knee_p: f32 = if ragdoll {
+            -0.25
+        } else {
+            -c_ph.max(0.0) * 0.72 - 0.06
+        };
+        let r_knee_p: f32 = if ragdoll {
+            -0.30
+        } else {
+            -(-c_ph).max(0.0) * 0.72 - 0.06
+        };
+        let l_arm_p: f32 = if ragdoll {
+            1.1
+        } else if armed {
+            0.35 + (-s_ph) * 0.15
+        } else {
+            -s_ph * 0.48
+        };
+        let r_arm_p: f32 = if ragdoll {
+            0.9
+        } else if armed {
+            1.12
+        } else {
+            s_ph * 0.48
+        };
+        let l_elb_p: f32 = if ragdoll {
+            0.35
+        } else if armed {
+            0.65
+        } else {
+            0.22 + (-s_ph).max(0.0) * 0.45
+        };
+        let r_elb_p: f32 = if ragdoll {
+            0.40
+        } else if armed {
+            0.38
+        } else {
+            0.22 + s_ph.max(0.0) * 0.45
+        };
+        let leg_specs: [([f32; 3], f32, f32); 2] = [
+            ([-0.105, 0.90, 0.0], l_thigh_p, l_knee_p),
+            ([0.105, 0.90, 0.0], r_thigh_p, r_knee_p),
+        ];
+        for (hip_off, hip_pitch, knee_pitch) in leg_specs {
+            let hip_local: [f32; 16] = yaw_pitch_roll_mat4(hip_off, 0.0, hip_pitch, 0.0, 1.0);
+            let hip_world: [f32; 16] = mat4_mul(root_m, hip_local);
+            self.emit_prototype(
+                MeshAssetId::CharLegThigh,
+                hip_world,
+                instances,
+                batches,
+                tri_count,
+            );
+            let knee_local: [f32; 16] =
+                yaw_pitch_roll_mat4([0.0, -0.42, 0.0], 0.0, knee_pitch, 0.0, 1.0);
+            let knee_world: [f32; 16] = mat4_mul(hip_world, knee_local);
+            self.emit_prototype(
+                MeshAssetId::CharLegShin,
+                knee_world,
+                instances,
+                batches,
+                tri_count,
+            );
+        }
+        let arm_specs: [([f32; 3], f32, f32, f32); 2] = [
+            ([-0.215, 1.41, 0.0], l_arm_p, l_elb_p, -0.06),
+            ([0.215, 1.41, 0.0], r_arm_p, r_elb_p, 0.06),
+        ];
+        for (sh_off, sh_pitch, elb_pitch, sh_roll) in arm_specs {
+            let sh_local: [f32; 16] = yaw_pitch_roll_mat4(sh_off, 0.0, sh_pitch, sh_roll, 1.0);
+            let sh_world: [f32; 16] = mat4_mul(root_m, sh_local);
+            self.emit_prototype(
+                MeshAssetId::CharArmUpper,
+                sh_world,
+                instances,
+                batches,
+                tri_count,
+            );
+            let elb_local: [f32; 16] =
+                yaw_pitch_roll_mat4([0.0, -0.28, 0.0], 0.0, elb_pitch, 0.0, 1.0);
+            let elb_world: [f32; 16] = mat4_mul(sh_world, elb_local);
+            self.emit_prototype(
+                MeshAssetId::CharArmFore,
+                elb_world,
+                instances,
+                batches,
+                tri_count,
+            );
+        }
+        if armed && !ragdoll {
+            let gun_local: [f32; 16] = trs_mat4([0.22, 1.32, 0.48], 0.0, [0.06, 0.09, 0.52]);
+            let gun_world: [f32; 16] = mat4_mul(root_m, gun_local);
+            self.emit_box(
+                gun_world,
+                MaterialId::ChromeAlloy.index() as u32,
+                false,
+                instances,
+                batches,
+                tri_count,
+            );
+        }
+    }
+}

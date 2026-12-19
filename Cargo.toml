@@ -1,0 +1,19 @@
+[package]
+name = "euv-gta"
+version = "0.1.0"
+edition = "2024"
+publish = false
+autotests = false
+description = "AAA GTA-scale open-world 3D coastal metropolis action sandbox built with euv"
+
+[dependencies]
+euv = { path = "../euv" }
+
+lombok-macros = "12.0.0"
+
+[profile.dev]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "thin"

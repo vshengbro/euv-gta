@@ -1,0 +1,140 @@
+use super::*;
+
+/// Axis-aligned static terrain/road/plaza box baked into the resident GPU city mesh.
+#[derive(Clone, Copy, CustomDebug, Getter, New)]
+pub struct StaticCityBox {
+    #[get(type(copy))]
+    pub(crate) material: MaterialId,
+    #[get(type(copy))]
+    pub(crate) min: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) max: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) uv_scale: f32,
+}
+
+/// GPU-instanced sculpted architectural skyscraper or landmark building.
+#[derive(Clone, Copy, CustomDebug, Getter, New)]
+pub struct BuildingInstance {
+    #[get(type(copy))]
+    pub(crate) mesh: MeshAssetId,
+    #[get(type(copy))]
+    pub(crate) pos: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) scale: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) yaw: f32,
+    #[get(type(copy))]
+    pub(crate) color: [f32; 4],
+}
+
+/// Placed instanced 3D prop (palm tree, street lamp, or stunt ramp) in world space.
+#[derive(Clone, Copy, CustomDebug, Getter, New)]
+pub struct PropInstance {
+    #[get(type(copy))]
+    pub(crate) mesh: MeshAssetId,
+    #[get(type(copy))]
+    pub(crate) pos: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) yaw: f32,
+    #[get(type(copy))]
+    pub(crate) scale: f32,
+}
+
+/// Dynamic knockable street prop (fire hydrant, traffic cone, crate) that reacts to vehicle impact.
+#[derive(Clone, Copy, CustomDebug, Getter, Setter)]
+pub struct StreetProp {
+    #[get(type(copy))]
+    pub(crate) pos: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) vel: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) rot_y: f32,
+    #[get(type(copy))]
+    pub(crate) tilt: f32,
+    #[get(type(copy))]
+    pub(crate) scale: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) color: [f32; 4],
+    #[get(type(copy))]
+    pub(crate) knocked: bool,
+}
+
+/// Solid axis-aligned building collider used for player, vehicle, and ballistic collision.
+#[derive(Clone, Copy, CustomDebug, Getter, New)]
+pub struct BuildingCollider {
+    #[get(type(copy))]
+    pub(crate) min: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) max: [f32; 3],
+}
+
+/// Directed traffic lane along the city avenue grid.
+#[derive(Clone, Copy, CustomDebug, Getter, New)]
+pub struct RoadLane {
+    #[get(type(copy))]
+    pub(crate) axis_x: bool,
+    #[get(type(copy))]
+    pub(crate) coord: f32,
+    #[get(type(copy))]
+    pub(crate) dir: f32,
+    #[get(type(copy))]
+    pub(crate) min_span: f32,
+    #[get(type(copy))]
+    pub(crate) max_span: f32,
+}
+
+/// Interactive open-world service point (Pay 'n' Spray, Ammu-Nation, Helipad, Safehouse).
+#[derive(Clone, Copy, CustomDebug, Getter, New)]
+pub struct ServiceZone {
+    #[get(type(copy))]
+    pub(crate) kind: ServiceKind,
+    #[get(type(copy))]
+    pub(crate) pos: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) radius: f32,
+    #[get(type(copy))]
+    pub(crate) label: &'static str,
+}
+
+/// Placed stunt jump ramp with launch heading and name.
+#[derive(Clone, Copy, CustomDebug, Getter, New)]
+pub struct StuntRampZone {
+    #[get(type(copy))]
+    pub(crate) pos: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) yaw: f32,
+    #[get(type(copy))]
+    pub(crate) name: &'static str,
+}
+
+/// Static city point light emitter (street lamp or neon sign) culled per frame into GPU lights.
+#[derive(Clone, Copy, CustomDebug, Getter, New)]
+pub struct StreetLightNode {
+    #[get(type(copy))]
+    pub(crate) pos: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) color: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) intensity: f32,
+    #[get(type(copy))]
+    pub(crate) radius: f32,
+    #[get(type(copy))]
+    pub(crate) night_only: bool,
+}
+
+/// Complete procedural 2048m x 2048m Vice Coast open-world metropolis dataset with spatial collision grid.
+#[derive(Clone, CustomDebug, Getter)]
+pub struct CityWorld {
+    pub(crate) static_boxes: Vec<StaticCityBox>,
+    pub(crate) buildings: Vec<BuildingInstance>,
+    pub(crate) props: Vec<PropInstance>,
+    pub(crate) initial_street_props: Vec<StreetProp>,
+    pub(crate) colliders: Vec<BuildingCollider>,
+    pub(crate) collider_grid: Vec<Vec<usize>>,
+    pub(crate) road_lanes: Vec<RoadLane>,
+    pub(crate) services: Vec<ServiceZone>,
+    pub(crate) stunt_ramps: Vec<StuntRampZone>,
+    pub(crate) street_lights: Vec<StreetLightNode>,
+    pub(crate) road_coords: Vec<f32>,
+}
