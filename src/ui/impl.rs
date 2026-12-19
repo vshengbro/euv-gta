@@ -65,9 +65,9 @@ impl GtaHudRenderer {
             Self::draw_mission_banner(ctx, mission, w, snap.get_safe_top());
         }
         if snap.get_profile().get_busted_progress() > 0.05 {
-            let bw: f32 = 360.0;
+            let bw: f32 = (w - 24.0).clamp(180.0, 360.0);
             let bx: f32 = (w - bw) * 0.5;
-            let by: f32 = snap.get_safe_top() + 124.0;
+            let by: f32 = snap.get_safe_top() + if w < 860.0 { 232.0 } else { 124.0 };
             ctx.fill_rect(Rect::new(bx, by, bw, 34.0), Color::rgba(24, 16, 46, 232));
             ctx.fill_rect(
                 Rect::new(
@@ -113,7 +113,7 @@ impl GtaHudRenderer {
             }
         }
         if !snap.get_prompt_text().is_empty() && snap.get_phase() == GamePhase::Playing {
-            let pw: f32 = 360.0;
+            let pw: f32 = (w - 24.0).clamp(180.0, 360.0);
             let px: f32 = (w - pw) * 0.5;
             let py: f32 = h - 94.0;
             ctx.fill_rect(Rect::new(px, py, pw, 30.0), Color::rgba(16, 20, 36, 214));
@@ -125,14 +125,14 @@ impl GtaHudRenderer {
             );
         }
         if !snap.get_toast_text().is_empty() {
-            let tw: f32 = 460.0;
+            let tw: f32 = (w - 24.0).clamp(180.0, 460.0);
             let tx: f32 = (w - tw) * 0.5;
-            let ty: f32 = snap.get_safe_top() + 82.0;
+            let ty: f32 = snap.get_safe_top() + if w < 860.0 { 190.0 } else { 82.0 };
             ctx.fill_rect(Rect::new(tx, ty, tw, 32.0), Color::rgba(22, 12, 36, 224));
             ctx.draw_text(
-                Point::new(tx + 14.0, ty + 8.0),
+                Point::new(tx + 12.0, ty + 8.0),
                 snap.get_toast_text().clone(),
-                14.0,
+                if w < 480.0 { 11.5 } else { 14.0 },
                 Color::rgba(255, 214, 82, 255),
             );
         }
@@ -141,16 +141,17 @@ impl GtaHudRenderer {
             && !snap.get_show_help()
             && snap.get_phase() == GamePhase::Playing
         {
-            let bw: f32 = 520.0;
+            let bw: f32 = (w - 24.0).clamp(200.0, 520.0);
             let bx: f32 = (w - bw) * 0.5;
+            let bot_pad: f32 = if h > w && w < 920.0 { 32.0 } else { 0.0 };
             ctx.fill_rect(
-                Rect::new(bx, h - 42.0, bw, 28.0),
+                Rect::new(bx, h - 42.0 - bot_pad, bw, 28.0),
                 Color::rgba(14, 18, 30, 198),
             );
             ctx.draw_text(
-                Point::new(bx + 14.0, h - 35.0),
+                Point::new(bx + 12.0, h - 35.0 - bot_pad),
                 HUD_CLICK_TO_LOCK.to_string(),
-                13.0,
+                if w < 520.0 { 10.5 } else { 13.0 },
                 Color::rgba(236, 240, 250, 242),
             );
         }
@@ -177,10 +178,11 @@ impl GtaHudRenderer {
     /// - `f32` - Viewport width.
     /// - `f32` - Viewport height.
     fn draw_lobby(ctx: &mut GameRenderContext<'_>, snap: &HudSnapshot, vp_w: f32, vp_h: f32) {
-        let px: f32 = 44.0;
-        let py: f32 = 46.0;
-        let pw: f32 = 420.0;
-        let ph: f32 = (vp_h - 110.0).clamp(430.0, 560.0);
+        let compact: bool = vp_w < 540.0;
+        let px: f32 = if compact { 12.0 } else { 44.0 };
+        let py: f32 = snap.get_safe_top() + if compact { 16.0 } else { 46.0 };
+        let pw: f32 = (vp_w - px * 2.0).clamp(240.0, 420.0);
+        let ph: f32 = (vp_h - py - 64.0).clamp(380.0, 560.0);
         let prot: Protagonist = snap.get_profile().get_protagonist();
         let accent: Color = prot.accent_color();
         ctx.fill_rect(
@@ -292,7 +294,7 @@ impl GtaHudRenderer {
     /// - `f32` - Viewport height.
     fn draw_pause_menu(ctx: &mut GameRenderContext<'_>, snap: &HudSnapshot, vp_w: f32, vp_h: f32) {
         ctx.fill_rect(Rect::new(0.0, 0.0, vp_w, vp_h), Color::rgba(6, 10, 20, 148));
-        let mw: f32 = 440.0;
+        let mw: f32 = (vp_w - 24.0).clamp(220.0, 440.0);
         let mh: f32 = 340.0;
         let mx: f32 = (vp_w - mw) * 0.5;
         let my: f32 = (vp_h - mh) * 0.5;
@@ -395,9 +397,15 @@ impl GtaHudRenderer {
         npcs: &NpcSystem,
         snap: &HudSnapshot,
     ) {
-        let pad: f32 = 18.0;
+        let compact: bool = snap.get_vp_w() < 540.0;
+        let pad: f32 = if compact { 12.0 } else { 18.0 };
+        let bot_safe: f32 = if snap.get_vp_h() > snap.get_vp_w() && snap.get_vp_w() < 920.0 {
+            34.0
+        } else {
+            0.0
+        };
         let map_x: f32 = pad;
-        let map_y: f32 = snap.get_vp_h() - MINIMAP_SIZE - 58.0;
+        let map_y: f32 = snap.get_vp_h() - MINIMAP_SIZE - 58.0 - bot_safe;
         let sz: f32 = MINIMAP_SIZE;
         ctx.fill_rect(
             Rect::new(map_x - 3.0, map_y - 3.0, sz + 6.0, sz + 6.0),
@@ -588,8 +596,9 @@ impl GtaHudRenderer {
         combat: &CombatSystem,
         snap: &HudSnapshot,
     ) {
-        let pw: f32 = 278.0;
-        let px: f32 = snap.get_vp_w() - pw - 18.0;
+        let vp_w: f32 = snap.get_vp_w();
+        let pw: f32 = (vp_w - 24.0).clamp(200.0, 278.0);
+        let px: f32 = vp_w - pw - if vp_w < 540.0 { 12.0 } else { 18.0 };
         let py: f32 = snap.get_safe_top() + 16.0;
         ctx.fill_rect(Rect::new(px, py, pw, 166.0), Color::rgba(14, 18, 34, 220));
         let w_state: WantedState = snap.get_wanted();
@@ -786,9 +795,9 @@ impl GtaHudRenderer {
         vp_w: f32,
         safe_top: f32,
     ) {
-        let bw: f32 = 460.0;
+        let bw: f32 = (vp_w - 24.0).clamp(180.0, 460.0);
         let bx: f32 = (vp_w - bw) * 0.5;
-        let by: f32 = safe_top + 16.0;
+        let by: f32 = safe_top + if vp_w < 860.0 { 190.0 } else { 16.0 };
         ctx.fill_rect(Rect::new(bx, by, bw, 56.0), Color::rgba(20, 12, 38, 224));
         let title_line: String = format!(
             "{}  ({}/{})  {:.0}s",
@@ -821,10 +830,8 @@ impl GtaHudRenderer {
         let st: RenderStats = snap.get_stats();
         let p: [f32; 3] = snap.get_player_pos();
         let ry: f32 = snap.get_safe_top() + 16.0;
-        ctx.fill_rect(
-            Rect::new(16.0, ry, 340.0, 86.0),
-            Color::rgba(10, 16, 26, 210),
-        );
+        let dw: f32 = (snap.get_vp_w() - 24.0).clamp(200.0, 340.0);
+        ctx.fill_rect(Rect::new(12.0, ry, dw, 86.0), Color::rgba(10, 16, 26, 210));
         let l1: String = format!(
             "FPS: {:.0}  |  Tris: {}  |  Batches: {}",
             snap.get_fps(),
@@ -891,7 +898,7 @@ impl GtaHudRenderer {
     /// - `f32` - Viewport width.
     /// - `f32` - Viewport height.
     fn draw_help_modal(ctx: &mut GameRenderContext<'_>, vp_w: f32, vp_h: f32) {
-        let mw: f32 = 680.0;
+        let mw: f32 = (vp_w - 24.0).clamp(240.0, 680.0);
         let mh: f32 = 216.0;
         let mx: f32 = (vp_w - mw) * 0.5;
         let my: f32 = (vp_h - mh) * 0.5;

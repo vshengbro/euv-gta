@@ -486,14 +486,21 @@ impl ViceScene {
             let p: Point = input.get_pointer_position();
             let px: f32 = p.get_x();
             let py: f32 = p.get_y();
-            if (68.0..=440.0).contains(&px) {
-                if (140.0..=190.0).contains(&py) {
+            let [vp_w, vp_h]: [f32; 2] = self.get_last_vp();
+            let compact: bool = vp_w < 540.0;
+            let card_x: f32 = if compact { 12.0 } else { 44.0 };
+            let card_y: f32 =
+                self.effective_safe_top(vp_w, vp_h) + if compact { 16.0 } else { 46.0 };
+            let card_w: f32 = (vp_w - card_x * 2.0).clamp(240.0, 420.0);
+            if px >= card_x + 24.0 && px <= card_x + card_w - 24.0 {
+                let ry: f32 = py - card_y;
+                if (94.0..=144.0).contains(&ry) {
                     self.start_from_lobby();
-                } else if (208.0..=294.0).contains(&py) {
+                } else if (162.0..=248.0).contains(&ry) {
                     self.cycle_protagonist();
-                } else if (310.0..=372.0).contains(&py) {
+                } else if (264.0..=326.0).contains(&ry) {
                     self.cycle_district();
-                } else if (388.0..=450.0).contains(&py) {
+                } else if (342.0..=404.0).contains(&ry) {
                     self.cycle_weather();
                 }
             }
@@ -531,9 +538,10 @@ impl ViceScene {
         if input.is_button_just_pressed(PointerButton::Primary) {
             let p: Point = input.get_pointer_position();
             let [vp_w, vp_h]: [f32; 2] = self.get_last_vp();
-            let mx: f32 = (vp_w - 440.0) * 0.5;
+            let mw: f32 = (vp_w - 24.0).clamp(220.0, 440.0);
+            let mx: f32 = (vp_w - mw) * 0.5;
             let my: f32 = (vp_h - 340.0) * 0.5;
-            if p.get_x() >= mx + 24.0 && p.get_x() <= mx + 416.0 {
+            if p.get_x() >= mx + 24.0 && p.get_x() <= mx + mw - 24.0 {
                 let rel_y: f32 = p.get_y() - (my + 66.0);
                 if (0.0..40.0).contains(&rel_y) {
                     self.set_phase(GamePhase::Playing);
