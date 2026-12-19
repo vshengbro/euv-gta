@@ -56,6 +56,14 @@ pub struct HudSnapshot {
     pub(crate) anim_time: f32,
     #[get(type(copy))]
     pub(crate) damage_flash: f32,
+    #[get(type(copy))]
+    pub(crate) touch_active: bool,
+    #[get(type(copy))]
+    pub(crate) touch_move_active: bool,
+    #[get(type(copy))]
+    pub(crate) touch_move_origin: [f32; 2],
+    #[get(type(copy))]
+    pub(crate) touch_move_vec: [f32; 2],
 }
 
 /// Stateless 2D overlay renderer for the Vice Coast GTA Lobby, Pause Menu, and HUD.

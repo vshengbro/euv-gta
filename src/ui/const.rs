@@ -109,3 +109,18 @@ pub const HUD_LABEL_STAMINA: &str = "STM";
 
 /// Special ability bar label.
 pub const HUD_LABEL_SPECIAL: &str = "SPEC [X]";
+
+/// Mobile touch pause icon label.
+pub const TOUCH_LABEL_PAUSE: &str = "||";
+
+/// Mobile touch handbrake label.
+pub const TOUCH_LABEL_BRAKE: &str = "BRK";
+
+/// Mobile touch fire button label.
+pub const TOUCH_LABEL_FIRE: &str = "FIRE";
+
+/// Mobile touch enter/exit vehicle button label.
+pub const TOUCH_LABEL_CAR: &str = "CAR";
+
+/// Mobile touch jump button label.
+pub const TOUCH_LABEL_JUMP: &str = "JMP";

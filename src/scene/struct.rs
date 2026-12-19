@@ -82,4 +82,18 @@ pub struct ViceScene {
     #[get(type(copy))]
     pub(crate) last_vp: [f32; 2],
     pub(crate) safe_area_signal: Option<Signal<SafeAreaInsets>>,
+    #[get(type(copy))]
+    pub(crate) touch_move_active: bool,
+    #[get(type(copy))]
+    pub(crate) touch_move_origin: [f32; 2],
+    #[get(type(copy))]
+    pub(crate) touch_move_vec: [f32; 2],
+    #[get(type(copy))]
+    pub(crate) touch_look_active: bool,
+    #[get(type(copy))]
+    pub(crate) touch_look_last: [f32; 2],
+    #[get(type(copy))]
+    pub(crate) touch_fire_down: bool,
+    #[get(type(copy))]
+    pub(crate) touch_brake_down: bool,
 }

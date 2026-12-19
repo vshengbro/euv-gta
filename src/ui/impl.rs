@@ -137,6 +137,7 @@ impl GtaHudRenderer {
             );
         }
         if !snap.get_pointer_locked()
+            && !snap.get_touch_active()
             && !snap.get_console_open()
             && !snap.get_show_help()
             && snap.get_phase() == GamePhase::Playing
@@ -166,6 +167,92 @@ impl GtaHudRenderer {
         }
         if snap.get_phase() == GamePhase::Paused {
             Self::draw_pause_menu(ctx, snap, w, h);
+        }
+        if snap.get_touch_active()
+            && snap.get_phase() == GamePhase::Playing
+            && !snap.get_console_open()
+            && !snap.get_show_help()
+        {
+            Self::draw_touch_controls(ctx, snap, w, h);
+        }
+    }
+
+    /// Draws minimal floating swipe-move ring and safe-area-aware mobile action buttons.
+    ///
+    /// # Arguments
+    ///
+    /// - `&mut GameRenderContext<'_>` - Active render context.
+    /// - `&HudSnapshot` - Current HUD state snapshot.
+    /// - `f32` - Viewport width in logical points.
+    /// - `f32` - Viewport height in logical points.
+    fn draw_touch_controls(
+        ctx: &mut GameRenderContext<'_>,
+        snap: &HudSnapshot,
+        vp_w: f32,
+        vp_h: f32,
+    ) {
+        let safe_top: f32 = snap.get_safe_top();
+        let pause_r: Rect = Rect::new(12.0, safe_top + 16.0, 40.0, 40.0);
+        ctx.fill_rect(pause_r, Color::rgba(14, 18, 34, 206));
+        ctx.draw_text(
+            Point::new(24.0, safe_top + 27.0),
+            TOUCH_LABEL_PAUSE.to_string(),
+            14.0,
+            Color::rgba(240, 245, 255, 245),
+        );
+        let bot_safe: f32 = if vp_h > vp_w && vp_w < 920.0 {
+            34.0
+        } else {
+            0.0
+        };
+        let bs: f32 = 52.0;
+        let gap: f32 = 10.0;
+        let rx: f32 = vp_w - 14.0 - bs;
+        let by: f32 = vp_h - 24.0 - bot_safe - bs;
+        let btns: [(Rect, &str, Color); 3] = [
+            (
+                Rect::new(rx, by, bs, bs),
+                if snap.get_active_vehicle().is_some() {
+                    TOUCH_LABEL_BRAKE
+                } else {
+                    TOUCH_LABEL_FIRE
+                },
+                Color::rgba(235, 62, 118, 206),
+            ),
+            (
+                Rect::new(rx - bs - gap, by, bs, bs),
+                TOUCH_LABEL_CAR,
+                Color::rgba(46, 178, 128, 206),
+            ),
+            (
+                Rect::new(rx, by - bs - gap, bs, bs),
+                if snap.get_active_vehicle().is_some() {
+                    TOUCH_LABEL_FIRE
+                } else {
+                    TOUCH_LABEL_JUMP
+                },
+                Color::rgba(52, 134, 212, 206),
+            ),
+        ];
+        for (rect, label, bg) in btns {
+            ctx.fill_rect(rect, bg);
+            ctx.draw_text(
+                Point::new(rect.get_x() + 10.0, rect.get_y() + 18.0),
+                label.to_string(),
+                11.5,
+                Color::rgba(255, 255, 255, 250),
+            );
+        }
+        if snap.get_touch_move_active() {
+            let [ox, oy]: [f32; 2] = snap.get_touch_move_origin();
+            let [vx, vy]: [f32; 2] = snap.get_touch_move_vec();
+            let rad: f32 = 46.0;
+            ctx.fill_circle(Point::new(ox, oy), rad, Color::rgba(255, 255, 255, 40));
+            ctx.fill_circle(
+                Point::new(ox + vx * rad * 0.72, oy + vy * rad * 0.72),
+                20.0,
+                Color::rgba(255, 255, 255, 112),
+            );
         }
     }
 

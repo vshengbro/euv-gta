@@ -63,7 +63,27 @@ impl ViceScene {
             last_stats: RenderStats::new(0, 0, 0, 0),
             last_vp: [1280.0, 720.0],
             safe_area_signal: None,
+            touch_move_active: false,
+            touch_move_origin: [0.0, 0.0],
+            touch_move_vec: [0.0, 0.0],
+            touch_look_active: false,
+            touch_look_last: [0.0, 0.0],
+            touch_fire_down: false,
+            touch_brake_down: false,
         }
+    }
+
+    /// Returns whether mobile touch/swipe HUD and controls should be active for the given viewport.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Viewport width in logical points.
+    ///
+    /// # Returns
+    ///
+    /// - `bool` - `true` on mobile OS targets or compact phone/tablet widths (`< 920px`).
+    pub fn is_mobile_controls(vp_w: f32) -> bool {
+        cfg!(any(target_os = "ios", target_os = "android")) || vp_w < 920.0
     }
 
     /// Binds the live OS or browser safe-area signal so top HUD elements avoid system status bars.
@@ -1072,7 +1092,100 @@ impl GameScene for ViceScene {
         if GtaInputTracker::is_char_just_pressed(input, 'r') {
             let _: bool = self.get_mut_combat().reload();
         }
-        if !self.get_input_tracker().get_pointer_locked()
+        let [vp_w, vp_h]: [f32; 2] = self.get_last_vp();
+        let mobile_touch: bool = Self::is_mobile_controls(vp_w);
+        self.set_touch_fire_down(false);
+        self.set_touch_brake_down(false);
+        if mobile_touch && !self.get_console_open() && !self.get_show_help() {
+            let ptr: Point = input.get_pointer_position();
+            let px: f32 = ptr.get_x();
+            let py: f32 = ptr.get_y();
+            let down: bool = input.is_button_down(PointerButton::Primary);
+            let just: bool = input.is_button_just_pressed(PointerButton::Primary);
+            let safe_top: f32 = self.effective_safe_top(vp_w, vp_h);
+            let bot_safe: f32 = if vp_h > vp_w && vp_w < 920.0 {
+                34.0
+            } else {
+                0.0
+            };
+            let bs: f32 = 52.0;
+            let gap: f32 = 10.0;
+            let rx: f32 = vp_w - 14.0 - bs;
+            let by: f32 = vp_h - 24.0 - bot_safe - bs;
+            let in_pause: bool =
+                (12.0..=52.0).contains(&px) && (safe_top + 16.0..=safe_top + 56.0).contains(&py);
+            let in_bot_r: bool = (rx..=rx + bs).contains(&px) && (by..=by + bs).contains(&py);
+            let in_car: bool =
+                (rx - bs - gap..=rx - gap).contains(&px) && (by..=by + bs).contains(&py);
+            let in_top_r: bool =
+                (rx..=rx + bs).contains(&px) && (by - bs - gap..=by - gap).contains(&py);
+            if just && in_pause {
+                self.set_phase(GamePhase::Paused);
+                self.get_mut_input_tracker().unlock_pointer();
+                self.set_touch_move_active(false);
+                self.set_touch_look_active(false);
+                return;
+            }
+            if just && in_car {
+                self.toggle_vehicle();
+            } else if down && in_bot_r {
+                if self.get_active_vehicle().is_some() {
+                    self.set_touch_brake_down(true);
+                } else {
+                    self.set_touch_fire_down(true);
+                }
+            } else if down && in_top_r {
+                if self.get_active_vehicle().is_some() {
+                    self.set_touch_fire_down(true);
+                } else {
+                    self.set_touch_brake_down(true);
+                }
+            } else if just {
+                if px < vp_w * 0.5 {
+                    self.set_touch_move_active(true);
+                    self.set_touch_move_origin([px, py]);
+                    self.set_touch_move_vec([0.0, 0.0]);
+                    self.set_touch_look_active(false);
+                } else {
+                    self.set_touch_look_active(true);
+                    self.set_touch_look_last([px, py]);
+                    self.set_touch_move_active(false);
+                }
+            } else if !down {
+                self.set_touch_move_active(false);
+                self.set_touch_move_vec([0.0, 0.0]);
+                self.set_touch_look_active(false);
+            } else if self.get_touch_move_active() {
+                let [ox, oy]: [f32; 2] = self.get_touch_move_origin();
+                let mut vx: f32 = (px - ox) / 46.0;
+                let mut vy: f32 = (py - oy) / 46.0;
+                let len: f32 = (vx * vx + vy * vy).sqrt();
+                if len > 1.0 {
+                    vx /= len;
+                    vy /= len;
+                }
+                self.set_touch_move_vec([vx, vy]);
+            } else if self.get_touch_look_active() {
+                let [lx, ly]: [f32; 2] = self.get_touch_look_last();
+                let dx: f32 = (px - lx).clamp(-64.0, 64.0);
+                let dy: f32 = (py - ly).clamp(-64.0, 64.0);
+                self.set_touch_look_last([px, py]);
+                let next_yaw: f32 = self.get_input_tracker().get_cam_yaw() - dx * 0.006;
+                let next_pitch: f32 =
+                    (self.get_input_tracker().get_cam_pitch() - dy * 0.005).clamp(-1.1, 1.1);
+                self.get_mut_input_tracker().set_cam_yaw(next_yaw);
+                self.get_mut_input_tracker().set_cam_pitch(next_pitch);
+                if dx.abs() > 0.5 {
+                    self.set_cam_look_cooldown(1.8);
+                }
+            }
+        } else {
+            self.set_touch_move_active(false);
+            self.set_touch_move_vec([0.0, 0.0]);
+            self.set_touch_look_active(false);
+        }
+        if !mobile_touch
+            && !self.get_input_tracker().get_pointer_locked()
             && !self.get_show_help()
             && input.is_button_just_pressed(PointerButton::Primary)
         {
@@ -1086,8 +1199,9 @@ impl GameScene for ViceScene {
             self.set_cam_look_cooldown((self.get_cam_look_cooldown() - real_dt).max(0.0));
         }
         let cam: CameraParams = self.compute_camera();
-        if self.get_input_tracker().get_pointer_locked()
-            && input.is_button_down(PointerButton::Primary)
+        if (self.get_input_tracker().get_pointer_locked()
+            && input.is_button_down(PointerButton::Primary))
+            || self.get_touch_fire_down()
         {
             let pp: [f32; 3] = self.get_player_pos();
             let muzzle: [f32; 3] = [pp[0], pp[1] + 1.45, pp[2]];
@@ -1134,6 +1248,11 @@ impl GameScene for ViceScene {
             if GtaInputTracker::is_char_down(input, 'a') || input.is_key_down(KeyCode::ArrowLeft) {
                 str_in -= 1.0;
             }
+            if self.get_touch_move_active() {
+                let [vx, vy]: [f32; 2] = self.get_touch_move_vec();
+                thr = (thr - vy).clamp(-1.0, 1.0);
+                str_in = (str_in + vx).clamp(-1.0, 1.0);
+            }
             let mut asc: f32 = 0.0;
             if input.is_key_down(KeyCode::Space) {
                 asc += 1.0;
@@ -1147,7 +1266,7 @@ impl GameScene for ViceScene {
             drive_in = DriveInput::new(
                 thr,
                 str_in,
-                input.is_key_down(KeyCode::Space),
+                input.is_key_down(KeyCode::Space) || self.get_touch_brake_down(),
                 input.get_modifiers().get_shift(),
                 asc,
             );
@@ -1175,6 +1294,11 @@ impl GameScene for ViceScene {
             if GtaInputTracker::is_char_down(input, 'a') || input.is_key_down(KeyCode::ArrowLeft) {
                 mx += rx;
                 mz += rz;
+            }
+            if self.get_touch_move_active() {
+                let [vx, vy]: [f32; 2] = self.get_touch_move_vec();
+                mx += fx * (-vy) - rx * vx;
+                mz += fz * (-vy) - rz * vx;
             }
             let mlen: f32 = (mx * mx + mz * mz).sqrt();
             moving_foot = mlen > 1e-4;
@@ -1588,6 +1712,10 @@ impl GameScene for ViceScene {
             stats,
             anim_time: self.get_anim_time(),
             damage_flash: self.get_vfx().get_damage_flash(),
+            touch_active: Self::is_mobile_controls(vp_w),
+            touch_move_active: self.get_touch_move_active(),
+            touch_move_origin: self.get_touch_move_origin(),
+            touch_move_vec: self.get_touch_move_vec(),
         };
         GtaHudRenderer::render(
             ctx,
