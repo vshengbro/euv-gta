@@ -961,59 +961,88 @@ def build_helicopter_glb():
 
 
 def build_speedboat_glb():
+    """Models a realistic coastal sport speedboat with deep-V hull, teak deck, wrap windshield, rails, and twin outboards."""
     clear_scene()
     m = get_std_materials()
-    mats = [m["marble"], m["paint_cyan"], m["car_glass"], m["chrome"]]
+    mats = [m["marble"], m["paint_cyan"], m["car_glass"], m["chrome"], m["rubber"], m["stucco"]]
     bm = bmesh.new()
-    add_box(bm, (0.0, 0.30, 0.46), (2.18, 4.40, 0.72), mat_idx=0, bevel_width=0.14)
-    add_cyl(bm, (0.0, -2.55, 0.50), 1.08, 0.08, 1.95, segs=6, mat_idx=0, rot_euler=(-math.pi * 0.5, 0.0, 0.0))
-    add_box(bm, (0.0, -0.10, 0.84), (1.72, 4.20, 0.10), mat_idx=1, bevel_width=0.03)
-    add_box(bm, (0.0, -0.58, 1.12), (1.76, 1.10, 0.46), mat_idx=2, rot_euler=(0.38, 0.0, 0.0), bevel_width=0.06)
+    # Deep-V lower hull + wide chines
+    add_box(bm, (0.0, 0.35, 0.28), (1.96, 4.30, 0.42), mat_idx=0, bevel_width=0.14)
+    add_box(bm, (0.0, 0.25, 0.56), (2.22, 4.50, 0.34), mat_idx=0, bevel_width=0.12)
+    # Tapered sharp bow cone
+    add_cyl(bm, (0.0, -2.55, 0.48), 1.12, 0.07, 2.05, segs=8, mat_idx=0, rot_euler=(-math.pi * 0.5, 0.0, 0.0))
+    # Teak/accent foredeck & cockpit floor
+    add_box(bm, (0.0, -0.35, 0.78), (1.84, 4.35, 0.12), mat_idx=1, bevel_width=0.04)
+    add_box(bm, (0.0, 0.90, 0.72), (1.58, 1.90, 0.14), mat_idx=5, bevel_width=0.03)
+    # Gunwale trim rub-rails (port & starboard)
+    for sx in (-1.10, 1.10):
+        add_box(bm, (sx, 0.28, 0.68), (0.08, 4.45, 0.09), mat_idx=4, bevel_width=0.02)
+        add_cyl(bm, (sx * 0.84, -0.95, 0.92), 0.028, 0.028, 2.15, segs=8, mat_idx=3, rot_euler=(math.pi * 0.5, 0.0, 0.0))
+    # Wrap-around tinted windshield with chrome frame
+    add_box(bm, (0.0, -0.58, 1.10), (1.76, 1.05, 0.44), mat_idx=2, rot_euler=(0.42, 0.0, 0.0), bevel_width=0.05)
+    add_box(bm, (0.0, -0.98, 1.28), (1.78, 0.08, 0.07), mat_idx=3, bevel_width=0.02)
+    # Helm seats + dashboard console
+    add_box(bm, (0.0, -0.10, 0.95), (1.42, 0.36, 0.38), mat_idx=4, bevel_width=0.04)
     for sx in (-0.42, 0.42):
-        add_box(bm, (sx, 2.66, 0.62), (0.34, 0.52, 0.84), mat_idx=3, bevel_width=0.05)
+        add_box(bm, (sx, 0.65, 0.92), (0.48, 0.48, 0.18), mat_idx=5, bevel_width=0.04)
+        add_box(bm, (sx, 0.84, 1.16), (0.46, 0.12, 0.46), mat_idx=5, bevel_width=0.03)
+        # Dual outboard motors with cowling + lower unit + prop guard
+        add_box(bm, (sx, 2.68, 0.86), (0.36, 0.54, 0.52), mat_idx=4, bevel_width=0.06)
+        add_box(bm, (sx, 2.70, 0.44), (0.14, 0.28, 0.62), mat_idx=3, bevel_width=0.03)
+        add_cyl(bm, (sx, 2.86, 0.14), 0.14, 0.14, 0.10, segs=10, mat_idx=3, rot_euler=(math.pi * 0.5, 0.0, 0.0))
     finalize_bmesh_object("Speedboat", bm, mats, smooth=True, uv_scale=(0.5, 0.5, 0.5))
     export_glb("speedboat.glb")
 
 
 def build_palm_tree_glb():
+    """Models a realistic coastal royal palm tree grounded flush at z=0 with arched curved fronds."""
     clear_scene()
     m = get_std_materials()
     mats = [m["palm_bark"], m["palm_frond"]]
     bm = bmesh.new()
-    cx, cy, cz = 0.0, 0.0, 0.0
-    for i in range(10):
-        t0 = i / 10.0
-        t1 = (i + 1) / 10.0
-        r0 = 0.32 * (1.0 - t0 * 0.52)
-        r1 = 0.32 * (1.0 - t1 * 0.52)
-        h = 0.96
-        nx = math.sin(t1 * 1.1) * 0.85
-        ny = math.cos(t1 * 0.9) * 0.25 - 0.25
-        nz = t1 * 9.6
+    # Grounded root collar flush at z=0.0 (no sunken geometry)
+    add_cyl(bm, (0.0, 0.0, 0.22), 0.42, 0.34, 0.44, segs=12, mat_idx=0)
+    cx, cy, cz = 0.0, 0.0, 0.40
+    for i in range(11):
+        t0 = i / 11.0
+        t1 = (i + 1) / 11.0
+        r0 = 0.31 * (1.0 - t0 * 0.48)
+        r1 = 0.31 * (1.0 - t1 * 0.48)
+        nx = math.sin(t1 * 1.15) * 0.82
+        ny = (math.cos(t1 * 0.9) - 1.0) * 0.22
+        nz = 0.40 + t1 * 9.4
+        dz = nz - cz
+        dx = nx - cx
+        dy = ny - cy
+        seg_len = max(0.2, math.sqrt(dx * dx + dy * dy + dz * dz))
         mid = ((cx + nx) * 0.5, (cy + ny) * 0.5, (cz + nz) * 0.5)
-        tilt_y = math.atan2(nx - cx, nz - cz)
-        add_cyl(bm, mid, r0, r1, h * 1.08, segs=10, mat_idx=0, rot_euler=(0.0, tilt_y, 0.0))
+        tilt_y = math.atan2(dx, dz)
+        tilt_x = -math.atan2(dy, dz)
+        add_cyl(bm, mid, r0, r1, seg_len * 1.06, segs=12, mat_idx=0, rot_euler=(tilt_x, tilt_y, 0.0))
+        # Subtle bark growth ring lip
+        add_cyl(bm, (nx, ny, nz), r1 * 1.08, r1 * 0.98, 0.09, segs=12, mat_idx=0, rot_euler=(tilt_x, tilt_y, 0.0))
         cx, cy, cz = nx, ny, nz
-    for k in range(5):
-        a = k * (math.tau / 5.0)
-        add_sphere(bm, (cx + math.cos(a) * 0.22, cy + math.sin(a) * 0.22, cz - 0.22), (0.14, 0.14, 0.17), 8, 6, mat_idx=0)
-    for k in range(12):
-        ang = k * (math.tau / 12.0) + (0.2 if k % 2 else 0.0)
-        pitch_base = 0.28 if k % 2 == 0 else 0.58
+    for k in range(6):
+        a = k * (math.tau / 6.0)
+        add_sphere(bm, (cx + math.cos(a) * 0.24, cy + math.sin(a) * 0.24, cz - 0.24), (0.14, 0.14, 0.18), 8, 6, mat_idx=0)
+    for k in range(14):
+        ang = k * (math.tau / 14.0) + (0.18 if k % 2 else 0.0)
+        pitch_base = 0.30 if k % 2 == 0 else 0.60
         fx, fy, fz = cx, cy, cz
-        for seg in range(4):
-            seg_len = 0.95
-            pitch = pitch_base - seg * 0.32
+        for seg in range(5):
+            seg_len = 0.82
+            pitch = pitch_base - seg * 0.29
             dx = math.cos(ang) * math.cos(pitch) * seg_len
             dy = math.sin(ang) * math.cos(pitch) * seg_len
             dz = math.sin(pitch) * seg_len
-            w = 0.62 * (1.0 - seg * 0.20)
+            w = 0.66 * (1.0 - seg * 0.17)
             add_box(
                 bm,
                 (fx + dx * 0.5, fy + dy * 0.5, fz + dz * 0.5),
-                (seg_len * 1.05, w, 0.05),
+                (seg_len * 1.06, w, 0.045),
                 mat_idx=1,
                 rot_euler=(0.0, -pitch, ang),
+                bevel_width=0.01,
             )
             fx += dx
             fy += dy
@@ -1023,40 +1052,63 @@ def build_palm_tree_glb():
 
 
 def build_street_lamp_glb():
+    """Models a modern coastal LED street lamp with bolted flange baseplate grounded at z=0."""
     clear_scene()
     m = get_std_materials()
-    mats = [m["chrome"], m["neon_gold"], m["concrete"]]
+    mats = [m["chrome"], m["neon_gold"], m["concrete"], m["rubber"]]
     bm = bmesh.new()
-    add_cyl(bm, (0.0, 0.0, 0.30), 0.28, 0.22, 0.60, segs=8, mat_idx=2)
-    add_cyl(bm, (0.0, 0.0, 4.10), 0.12, 0.075, 7.20, segs=12, mat_idx=0)
-    add_cyl(bm, (0.95, 0.0, 7.72), 0.06, 0.045, 2.05, segs=10, mat_idx=0, rot_euler=(0.0, math.pi * 0.45, 0.0))
-    add_box(bm, (1.92, 0.0, 7.90), (0.68, 0.34, 0.14), mat_idx=0, bevel_width=0.03)
-    add_box(bm, (1.94, 0.0, 7.82), (0.56, 0.26, 0.05), mat_idx=1)
+    # Grounded concrete plinth + bolted steel flange
+    add_cyl(bm, (0.0, 0.0, 0.18), 0.30, 0.26, 0.36, segs=12, mat_idx=2)
+    add_cyl(bm, (0.0, 0.0, 0.40), 0.22, 0.18, 0.10, segs=12, mat_idx=3)
+    for k in range(4):
+        ang = k * math.pi * 0.5 + math.pi * 0.25
+        add_cyl(bm, (math.cos(ang) * 0.19, math.sin(ang) * 0.19, 0.47), 0.025, 0.025, 0.05, segs=6, mat_idx=0)
+    # Tapered metallic pole with decorative collar
+    add_cyl(bm, (0.0, 0.0, 4.10), 0.125, 0.072, 7.30, segs=14, mat_idx=0)
+    add_cyl(bm, (0.0, 0.0, 1.35), 0.145, 0.135, 0.16, segs=14, mat_idx=3)
+    # Curved cantilevered arm + luminaire hood + warm LED diffuser
+    add_cyl(bm, (0.58, 0.0, 7.56), 0.062, 0.052, 1.28, segs=10, mat_idx=0, rot_euler=(0.0, math.pi * 0.42, 0.0))
+    add_cyl(bm, (1.42, 0.0, 7.82), 0.052, 0.044, 0.92, segs=10, mat_idx=0, rot_euler=(0.0, math.pi * 0.48, 0.0))
+    add_box(bm, (1.96, 0.0, 7.90), (0.76, 0.38, 0.13), mat_idx=3, bevel_width=0.03)
+    add_box(bm, (1.98, 0.0, 7.82), (0.62, 0.28, 0.05), mat_idx=1)
     finalize_bmesh_object("StreetLamp", bm, mats, smooth=True, uv_scale=(1.0, 1.0, 1.0))
     export_glb("street_lamp.glb")
 
 
 def build_stunt_ramp_glb():
+    """Models a realistic steel-truss stunt ramp grounded flush at z=0 with safety side curbs."""
     clear_scene()
     m = get_std_materials()
-    mats = [m["stunt_ramp"], m["chrome"], m["neon_gold"]]
+    mats = [m["stunt_ramp"], m["chrome"], m["neon_gold"], m["rubber"]]
     bm = bmesh.new()
     length = 11.0
     height = 3.2
     slope = math.atan2(height, length)
     diag = math.hypot(length, height)
+    # Raise slightly so bottom front lip sits flush at z >= 0.0
+    z_lift = 0.14 * math.cos(slope)
     add_box(
         bm,
-        (0.0, -length * 0.5, height * 0.5),
+        (0.0, -length * 0.5, height * 0.5 + z_lift),
         (6.4, diag, 0.28),
         mat_idx=0,
         rot_euler=(-slope, 0.0, 0.0),
         bevel_width=0.04,
     )
+    # Side steel safety curbs + support columns + cross-brace + beacons
     for sx in (-3.05, 3.05):
-        add_box(bm, (sx, -length * 0.88, height * 0.44), (0.30, 0.34, height * 0.88), mat_idx=1)
-        add_box(bm, (sx, -length * 0.52, height * 0.26), (0.26, 0.28, height * 0.52), mat_idx=1)
-        add_box(bm, (sx, -length * 0.96, height + 0.18), (0.24, 0.24, 0.24), mat_idx=2)
+        add_box(
+            bm,
+            (sx, -length * 0.5, height * 0.5 + z_lift + 0.19),
+            (0.26, diag, 0.18),
+            mat_idx=3,
+            rot_euler=(-slope, 0.0, 0.0),
+            bevel_width=0.02,
+        )
+        add_box(bm, (sx, -length * 0.88, (height + z_lift) * 0.48), (0.30, 0.34, (height + z_lift) * 0.96), mat_idx=1)
+        add_box(bm, (sx, -length * 0.52, (height * 0.5 + z_lift) * 0.50), (0.26, 0.28, height * 0.5 + z_lift), mat_idx=1)
+        add_box(bm, (sx, -length * 0.96, height + z_lift + 0.26), (0.26, 0.26, 0.22), mat_idx=2)
+    add_box(bm, (0.0, -length * 0.88, height * 0.42), (6.0, 0.20, 0.20), mat_idx=1)
     finalize_bmesh_object("StuntRamp", bm, mats, smooth=False, uv_scale=(0.35, 0.35, 0.35))
     export_glb("stunt_ramp.glb")
 

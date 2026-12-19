@@ -166,7 +166,59 @@ fn wrap_angle(mut a: f32) -> f32 {
     a
 }
 
-/// Resolves elastic vehicle-vs-vehicle collisions across all active ground and marine vehicles.
+/// Resolves 2D SAT overlap between two oriented vehicle bounding boxes.
+///
+/// # Arguments
+///
+/// - `[f32; 3]` - Center of box A.
+/// - `f32` - Yaw of box A in radians.
+/// - `(f32, f32)` - Half-extents `(hx, hz)` of box A.
+/// - `[f32; 3]` - Center of box B.
+/// - `f32` - Yaw of box B in radians.
+/// - `(f32, f32)` - Half-extents `(hx, hz)` of box B.
+///
+/// # Returns
+///
+/// - `Option<([f32; 2], f32)>` - Minimum translation normal `(nx, nz)` from A to B and penetration depth.
+fn sat_obb_pair_2d(
+    pa: [f32; 3],
+    ya: f32,
+    ea: (f32, f32),
+    pb: [f32; 3],
+    yb: f32,
+    eb: (f32, f32),
+) -> Option<([f32; 2], f32)> {
+    let (sa, ca): (f32, f32) = ya.sin_cos();
+    let (sb, cb): (f32, f32) = yb.sin_cos();
+    let ax: [f32; 2] = [ca, -sa];
+    let az: [f32; 2] = [sa, ca];
+    let bx: [f32; 2] = [cb, -sb];
+    let bz: [f32; 2] = [sb, cb];
+    let dx: f32 = pb[0] - pa[0];
+    let dz: f32 = pb[2] - pa[2];
+    let axes: [[f32; 2]; 4] = [ax, az, bx, bz];
+    let mut min_pen: f32 = f32::MAX;
+    let mut best_axis: [f32; 2] = [1.0, 0.0];
+    for axis in axes {
+        let proj_d: f32 = dx * axis[0] + dz * axis[1];
+        let ra: f32 = ea.0 * (ax[0] * axis[0] + ax[1] * axis[1]).abs()
+            + ea.1 * (az[0] * axis[0] + az[1] * axis[1]).abs();
+        let rb: f32 = eb.0 * (bx[0] * axis[0] + bx[1] * axis[1]).abs()
+            + eb.1 * (bz[0] * axis[0] + bz[1] * axis[1]).abs();
+        let pen: f32 = ra + rb - proj_d.abs();
+        if pen <= 0.0 {
+            return None;
+        }
+        if pen < min_pen {
+            min_pen = pen;
+            let sign: f32 = if proj_d >= 0.0 { 1.0 } else { -1.0 };
+            best_axis = [axis[0] * sign, axis[1] * sign];
+        }
+    }
+    Some((best_axis, min_pen))
+}
+
+/// Resolves elastic OBB-vs-OBB vehicle collisions across all active ground and marine vehicles.
 ///
 /// # Arguments
 ///
@@ -192,17 +244,20 @@ pub(crate) fn resolve_vehicle_pair_collisions(
             if (pi[1] - pj[1]).abs() > 2.4 {
                 continue;
             }
+            let ei: (f32, f32) = vehicles[i].get_kind().half_extents();
+            let ej: (f32, f32) = vehicles[j].get_kind().half_extents();
+            let broad_r: f32 = ei.0 + ei.1 + ej.0 + ej.1;
             let dx: f32 = pj[0] - pi[0];
             let dz: f32 = pj[2] - pi[2];
-            let min_d: f32 = vehicles[i].get_kind().radius() + vehicles[j].get_kind().radius();
-            let d2: f32 = dx * dx + dz * dz;
-            if d2 >= min_d * min_d || d2 < 1e-6 {
+            if dx * dx + dz * dz >= broad_r * broad_r {
                 continue;
             }
-            let dist: f32 = d2.sqrt();
-            let nx: f32 = dx / dist;
-            let nz: f32 = dz / dist;
-            let overlap: f32 = (min_d - dist) * 0.52;
+            let Some(([nx, nz], pen)): Option<([f32; 2], f32)> =
+                sat_obb_pair_2d(pi, vehicles[i].get_yaw(), ei, pj, vehicles[j].get_yaw(), ej)
+            else {
+                continue;
+            };
+            let overlap: f32 = pen * 0.52;
             vehicles[i].set_pos([pi[0] - nx * overlap, pi[1], pi[2] - nz * overlap]);
             vehicles[j].set_pos([pj[0] + nx * overlap, pj[1], pj[2] + nz * overlap]);
             let vi: [f32; 3] = vehicles[i].get_vel();
@@ -290,8 +345,13 @@ fn step_helicopter(
         pos[0] = (pos[0] + vel[0] * dt).clamp(-CITY_HALF_EXTENT + 16.0, CITY_HALF_EXTENT - 16.0);
         pos[1] = (pos[1] + vel[1] * dt).clamp(ground, 185.0);
         pos[2] = (pos[2] + vel[2] * dt).clamp(-CITY_HALF_EXTENT + 16.0, CITY_HALF_EXTENT - 16.0);
-        let ([rx, rz], hit): ([f32; 2], bool) =
-            city.resolve_circle_collision(pos[0], pos[2], v.get_kind().radius(), pos[1]);
+        let ([rx, rz], hit): ([f32; 2], bool) = city.resolve_obb_collision(
+            pos[0],
+            pos[2],
+            v.get_yaw(),
+            v.get_kind().half_extents(),
+            pos[1],
+        );
         pos[0] = rx;
         pos[2] = rz;
         if hit {
@@ -643,8 +703,13 @@ pub(crate) fn step_vehicle_physics(
         vel[0] *= -0.35;
         vel[2] *= -0.35;
     }
-    let ([rx_p, rz_p], hit): ([f32; 2], bool) =
-        city.resolve_circle_collision(pos[0], pos[2], v.get_kind().radius(), pos[1]);
+    let ([rx_p, rz_p], hit): ([f32; 2], bool) = city.resolve_obb_collision(
+        pos[0],
+        pos[2],
+        v.get_yaw(),
+        v.get_kind().half_extents(),
+        pos[1],
+    );
     if hit {
         let impact: f32 = (vel[0] * vel[0] + vel[2] * vel[2]).sqrt();
         pos[0] = rx_p;

@@ -22,11 +22,11 @@ pub(crate) const VEHICLE_WHEEL_LOD_DIST: f32 = 115.0;
 /// Maximum draw distance for vehicles (chassis-only beyond wheel LOD).
 pub(crate) const VEHICLE_CULL_DIST: f32 = 460.0;
 
-/// Maximum draw distance for full 9-part articulated FK character rigs.
-pub(crate) const NPC_FULL_RIG_LOD_DIST: f32 = 60.0;
+/// Maximum draw distance for full 9-part articulated FK character rigs (no legless floating torso LOD).
+pub(crate) const NPC_FULL_RIG_LOD_DIST: f32 = 120.0;
 
-/// Maximum draw distance for torso-only distant NPCs.
-pub(crate) const NPC_CULL_DIST: f32 = 145.0;
+/// Maximum draw distance for NPCs (matched to full rig so distant characters never lose legs).
+pub(crate) const NPC_CULL_DIST: f32 = 120.0;
 
 /// Squared camera travel distance threshold triggering a local light cache refresh.
 pub(crate) const LIGHT_REFRESH_DIST_SQ: f32 = 2.5 * 2.5;

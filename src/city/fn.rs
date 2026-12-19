@@ -229,6 +229,110 @@ pub(crate) fn ray_vs_aabb(
     Some(tmin)
 }
 
+/// Computes a conservative world-space AABB collider matching rotated building footprints and GLB overhangs.
+///
+/// # Arguments
+///
+/// - `MeshAssetId` - Building prototype asset.
+/// - `[f32; 3]` - Building base world position `[x, y, z]`.
+/// - `[f32; 3]` - Building scale `[foot_w, height, foot_d]`.
+/// - `f32` - Building yaw rotation in radians.
+///
+/// # Returns
+///
+/// - `([f32; 3], [f32; 3])` - Conservative `(bmin, bmax)` world-space collider bounds.
+pub(crate) fn building_collider_bounds(
+    mesh: MeshAssetId,
+    pos: [f32; 3],
+    scale: [f32; 3],
+    yaw: f32,
+) -> ([f32; 3], [f32; 3]) {
+    let ext_mult: f32 = match mesh {
+        MeshAssetId::BuildingTwisted
+        | MeshAssetId::BuildingArtDeco
+        | MeshAssetId::BuildingBoutique => 0.55,
+        MeshAssetId::BuildingCantilever => 0.53,
+        MeshAssetId::BuildingChamfered => 0.52,
+        _ => 0.50,
+    };
+    let h_mult: f32 = match mesh {
+        MeshAssetId::BuildingArtDeco
+        | MeshAssetId::BuildingCylindrical
+        | MeshAssetId::BuildingTwisted => 1.03,
+        _ => 1.00,
+    };
+    let quarter_turns: i32 = (yaw / FRAC_PI_2).round() as i32;
+    let (local_hx, local_hz): (f32, f32) = (scale[0] * ext_mult, scale[2] * ext_mult);
+    let (hx, hz): (f32, f32) = if quarter_turns.abs() % 2 == 1 {
+        (local_hz, local_hx)
+    } else {
+        (local_hx, local_hz)
+    };
+    (
+        [pos[0] - hx, 0.0, pos[2] - hz],
+        [pos[0] + hx, pos[1] + scale[1] * h_mult, pos[2] + hz],
+    )
+}
+
+/// Resolves 2D SAT overlap between a yaw-rotated vehicle OBB and an axis-aligned building AABB.
+///
+/// # Arguments
+///
+/// - `f32` - OBB center X.
+/// - `f32` - OBB center Z.
+/// - `f32` - OBB yaw angle in radians (`+Z` forward).
+/// - `f32` - OBB local half-width along local `+X`.
+/// - `f32` - OBB local half-length along local `+Z`.
+/// - `[f32; 3]` - AABB minimum corner.
+/// - `[f32; 3]` - AABB maximum corner.
+///
+/// # Returns
+///
+/// - `(f32, f32, bool)` - Resolved OBB center `(x, z)` and whether an overlap was resolved.
+pub(crate) fn resolve_aabb_obb(
+    px: f32,
+    pz: f32,
+    yaw: f32,
+    hx: f32,
+    hz: f32,
+    bmin: [f32; 3],
+    bmax: [f32; 3],
+) -> (f32, f32, bool) {
+    let sy: f32 = yaw.sin();
+    let cy: f32 = yaw.cos();
+    let ux: [f32; 2] = [cy, -sy];
+    let uz: [f32; 2] = [sy, cy];
+    let bcx: f32 = (bmin[0] + bmax[0]) * 0.5;
+    let bcz: f32 = (bmin[2] + bmax[2]) * 0.5;
+    let bhx: f32 = (bmax[0] - bmin[0]) * 0.5;
+    let bhz: f32 = (bmax[2] - bmin[2]) * 0.5;
+    let dx: f32 = px - bcx;
+    let dz: f32 = pz - bcz;
+    let axes: [[f32; 2]; 4] = [[1.0, 0.0], [0.0, 1.0], ux, uz];
+    let mut min_overlap: f32 = f32::MAX;
+    let mut best_axis: [f32; 2] = [1.0, 0.0];
+    for axis in axes {
+        let proj_d: f32 = dx * axis[0] + dz * axis[1];
+        let r_aabb: f32 = bhx * axis[0].abs() + bhz * axis[1].abs();
+        let r_obb: f32 = hx * (ux[0] * axis[0] + ux[1] * axis[1]).abs()
+            + hz * (uz[0] * axis[0] + uz[1] * axis[1]).abs();
+        let overlap: f32 = r_aabb + r_obb - proj_d.abs();
+        if overlap <= 0.0 {
+            return (px, pz, false);
+        }
+        if overlap < min_overlap {
+            min_overlap = overlap;
+            let sign: f32 = if proj_d >= 0.0 { 1.0 } else { -1.0 };
+            best_axis = [axis[0] * sign, axis[1] * sign];
+        }
+    }
+    (
+        px + best_axis[0] * min_overlap,
+        pz + best_axis[1] * min_overlap,
+        true,
+    )
+}
+
 /// Inserts a solid collider into the collider list and spatial grid buckets.
 ///
 /// # Arguments
@@ -452,6 +556,18 @@ pub(crate) fn build_city_world() -> CityWorld {
             [x1, deck_y + 1.05, 15.5],
             4.0,
         ));
+        push_collider(
+            &mut colliders,
+            &mut collider_grid,
+            [x0, deck_y, -15.5],
+            [x1, deck_y + 1.8, -13.0],
+        );
+        push_collider(
+            &mut colliders,
+            &mut collider_grid,
+            [x0, deck_y, 13.0],
+            [x1, deck_y + 1.8, 15.5],
+        );
         if seg % 2 == 1 {
             props.push(PropInstance::new(
                 MeshAssetId::StreetLamp,
@@ -459,6 +575,12 @@ pub(crate) fn build_city_world() -> CityWorld {
                 0.0,
                 1.0,
             ));
+            push_collider(
+                &mut colliders,
+                &mut collider_grid,
+                [x0 + 14.0 - 0.30, deck_y, -13.8 - 0.30],
+                [x0 + 14.0 + 0.30, deck_y + 7.8, -13.8 + 0.30],
+            );
             street_lights.push(StreetLightNode::new(
                 [x0 + 14.0, deck_y + 7.5, -13.8],
                 [1.0, 0.82, 0.52],
@@ -508,25 +630,24 @@ pub(crate) fn build_city_world() -> CityWorld {
     ] {
         let (mesh, h, tint): (MeshAssetId, f32, [f32; 4]) =
             pick_district_building(District::StarfishIsland, &mut seed);
-        buildings.push(BuildingInstance::new(
-            mesh,
-            [vx, SIDEWALK_HEIGHT + 0.12, vz],
-            [28.0, h + 6.0, 26.0],
-            0.0,
-            tint,
-        ));
-        push_collider(
-            &mut colliders,
-            &mut collider_grid,
-            [vx - 14.0, 0.0, vz - 13.0],
-            [vx + 14.0, SIDEWALK_HEIGHT + h + 6.0, vz + 13.0],
-        );
+        let b_pos: [f32; 3] = [vx, SIDEWALK_HEIGHT + 0.12, vz];
+        let b_scale: [f32; 3] = [28.0, h + 6.0, 26.0];
+        buildings.push(BuildingInstance::new(mesh, b_pos, b_scale, 0.0, tint));
+        let (bmin, bmax): ([f32; 3], [f32; 3]) =
+            building_collider_bounds(mesh, b_pos, b_scale, 0.0);
+        push_collider(&mut colliders, &mut collider_grid, bmin, bmax);
         props.push(PropInstance::new(
             MeshAssetId::PalmTree,
             [vx - 20.0, SIDEWALK_HEIGHT + 0.12, vz + 16.0],
             next_rng(&mut seed) * TAU,
             1.2,
         ));
+        push_collider(
+            &mut colliders,
+            &mut collider_grid,
+            [vx - 20.0 - 0.50, 0.0, vz + 16.0 - 0.50],
+            [vx - 20.0 + 0.50, SIDEWALK_HEIGHT + 9.0, vz + 16.0 + 0.50],
+        );
     }
     for &rc in &road_coords {
         static_boxes.push(StaticCityBox::new(
@@ -690,23 +811,12 @@ pub(crate) fn build_city_world() -> CityWorld {
                 let foot_w: f32 = 22.0 + next_rng(&mut seed) * 8.0;
                 let foot_d: f32 = 22.0 + next_rng(&mut seed) * 8.0;
                 let yaw: f32 = (next_rng(&mut seed) * 4.0).floor() * FRAC_PI_2;
-                buildings.push(BuildingInstance::new(
-                    mesh,
-                    [px, SIDEWALK_HEIGHT, pz],
-                    [foot_w, height, foot_d],
-                    yaw,
-                    tint,
-                ));
-                push_collider(
-                    &mut colliders,
-                    &mut collider_grid,
-                    [px - foot_w * 0.5, 0.0, pz - foot_d * 0.5],
-                    [
-                        px + foot_w * 0.5,
-                        SIDEWALK_HEIGHT + height,
-                        pz + foot_d * 0.5,
-                    ],
-                );
+                let b_pos: [f32; 3] = [px, SIDEWALK_HEIGHT, pz];
+                let b_scale: [f32; 3] = [foot_w, height, foot_d];
+                buildings.push(BuildingInstance::new(mesh, b_pos, b_scale, yaw, tint));
+                let (bmin, bmax): ([f32; 3], [f32; 3]) =
+                    building_collider_bounds(mesh, b_pos, b_scale, yaw);
+                push_collider(&mut colliders, &mut collider_grid, bmin, bmax);
                 if matches!(dist, District::NeonStrip | District::Downtown)
                     && next_rng(&mut seed) < 0.42
                 {
@@ -731,12 +841,24 @@ pub(crate) fn build_city_world() -> CityWorld {
                     next_rng(&mut seed) * TAU,
                     1.15,
                 ));
+                push_collider(
+                    &mut colliders,
+                    &mut collider_grid,
+                    [cx - 24.0 - 0.46, 0.0, cz + 22.0 - 0.46],
+                    [cx - 24.0 + 0.46, SIDEWALK_HEIGHT + 9.0, cz + 22.0 + 0.46],
+                );
                 props.push(PropInstance::new(
                     MeshAssetId::PalmTree,
                     [cx + 24.0, SIDEWALK_HEIGHT, cz - 22.0],
                     next_rng(&mut seed) * TAU,
                     1.10,
                 ));
+                push_collider(
+                    &mut colliders,
+                    &mut collider_grid,
+                    [cx + 24.0 - 0.44, 0.0, cz - 22.0 - 0.44],
+                    [cx + 24.0 + 0.44, SIDEWALK_HEIGHT + 9.0, cz - 22.0 + 0.44],
+                );
             }
         }
     }

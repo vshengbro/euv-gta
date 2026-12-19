@@ -224,3 +224,27 @@ fn protagonists_weather_lobby_and_headless_app_run() {
     let res = EuvGtaApp::run(true);
     assert!(res.is_ok());
 }
+
+#[test]
+fn anti_clipping_rotated_buildings_obb_vehicles_and_grounded_props() {
+    let city: CityWorld = CityWorld::generate();
+    assert!(city.get_colliders().len() > city.get_buildings().len() + 20);
+    let (hx, hz): (f32, f32) = VehicleKind::Lambo.half_extents();
+    assert!((hx - 1.17).abs() < 0.01 && (hz - 2.56).abs() < 0.01);
+    let rotated_opt = city
+        .get_buildings()
+        .iter()
+        .find(|b| ((b.get_yaw() / core::f32::consts::FRAC_PI_2).round() as i32).abs() % 2 == 1);
+    assert!(rotated_opt.is_some());
+    if let Some(rotated_bldg) = rotated_opt {
+        let bp: [f32; 3] = rotated_bldg.get_pos();
+        let bs: [f32; 3] = rotated_bldg.get_scale();
+        let test_x: f32 = bp[0] + bs[2] * 0.5 - 0.25;
+        let ([rx, _], hit): ([f32; 2], bool) =
+            city.resolve_obb_collision(test_x, bp[2], 0.0, (hx, hz), bp[1] + 0.5);
+        assert!(hit && rx >= bp[0] + bs[2] * 0.5 + hx - 0.05);
+    }
+    let ([_, gz], g_hit): ([f32; 2], bool) =
+        city.resolve_obb_collision(820.0, 12.6, 0.0, (hx, hz), 1.5);
+    assert!(g_hit && gz < 12.6);
+}

@@ -172,14 +172,14 @@ impl VehicleKind {
     /// - `(f32, f32)` - Local OBB half-width and half-length matching Blender `.glb` dimensions.
     pub fn half_extents(self) -> (f32, f32) {
         match self {
-            Self::Lambo => (1.08, 2.52),
-            Self::Mustang => (1.02, 2.42),
-            Self::Police => (1.02, 2.48),
-            Self::Sedan => (0.98, 2.40),
-            Self::Coupe => (0.98, 2.34),
-            Self::Suv => (1.08, 2.56),
-            Self::Helicopter => (1.55, 4.65),
-            Self::Speedboat => (1.25, 3.25),
+            Self::Lambo => (1.17, 2.56),
+            Self::Mustang => (0.91, 2.24),
+            Self::Police => (0.98, 2.36),
+            Self::Sedan => (0.98, 2.26),
+            Self::Coupe => (0.98, 2.26),
+            Self::Suv => (0.94, 2.33),
+            Self::Helicopter => (1.25, 4.95),
+            Self::Speedboat => (1.14, 3.57),
         }
     }
 }

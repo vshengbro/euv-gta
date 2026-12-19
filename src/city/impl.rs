@@ -151,6 +151,63 @@ impl CityWorld {
         ([px, pz], hit)
     }
 
+    /// Resolves horizontal rotated OBB-vs-building collisions in O(1) via the spatial grid.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Entity center X coordinate.
+    /// - `f32` - Entity center Z coordinate.
+    /// - `f32` - Entity heading yaw in radians.
+    /// - `(f32, f32)` - OBB half-extents `(half_width_x, half_length_z)`.
+    /// - `f32` - Entity vertical Y coordinate.
+    ///
+    /// # Returns
+    ///
+    /// - `([f32; 2], bool)` - Corrected `[x, z]` position and whether a collision occurred.
+    pub fn resolve_obb_collision(
+        &self,
+        x: f32,
+        z: f32,
+        yaw: f32,
+        half_ext: (f32, f32),
+        y: f32,
+    ) -> ([f32; 2], bool) {
+        let (hx, hz): (f32, f32) = half_ext;
+        let bound_r: f32 = (hx * hx + hz * hz).sqrt();
+        let mut px: f32 = x.clamp(-CITY_HALF_EXTENT + 16.0, CITY_HALF_EXTENT - 16.0);
+        let mut pz: f32 = z.clamp(-CITY_HALF_EXTENT + 16.0, CITY_HALF_EXTENT - 16.0);
+        let mut hit: bool = false;
+        let cx0: usize = world_to_cell(px - bound_r - 2.0);
+        let cx1: usize = world_to_cell(px + bound_r + 2.0);
+        let cz0: usize = world_to_cell(pz - bound_r - 2.0);
+        let cz1: usize = world_to_cell(pz + bound_r + 2.0);
+        let colliders: &[BuildingCollider] = self.get_colliders().as_slice();
+        let grid: &[Vec<usize>] = self.get_collider_grid().as_slice();
+        for _ in 0..2_usize {
+            for cz in cz0..=cz1 {
+                for cx in cx0..=cx1 {
+                    let cell_idx: usize = cz * COLLIDER_GRID_DIM + cx;
+                    if let Some(indices) = grid.get(cell_idx) {
+                        for &ci in indices {
+                            let c: BuildingCollider = colliders[ci];
+                            if y > c.get_max()[1] + 0.2 || y + 2.2 < c.get_min()[1] {
+                                continue;
+                            }
+                            let (nx, nz, collided): (f32, f32, bool) =
+                                resolve_aabb_obb(px, pz, yaw, hx, hz, c.get_min(), c.get_max());
+                            if collided {
+                                px = nx;
+                                pz = nz;
+                                hit = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ([px, pz], hit)
+    }
+
     /// Casts a ray against solid building colliders and returns the nearest hit distance.
     ///
     /// # Arguments

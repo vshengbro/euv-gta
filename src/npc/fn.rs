@@ -269,12 +269,21 @@ pub(crate) fn step_pedestrian_and_wanted(
         let vz: f32 = p.get_yaw().cos() * speed;
         pos[0] = (pos[0] + vx * dt).clamp(-CITY_HALF_EXTENT + 16.0, OCEAN_START_X - 10.0);
         pos[2] = (pos[2] + vz * dt).clamp(-CITY_HALF_EXTENT + 16.0, CITY_HALF_EXTENT - 16.0);
-        let ([rx, rz], hit_bldg): ([f32; 2], bool) =
+        let ([mut rx, mut rz], hit_bldg): ([f32; 2], bool) =
             city.resolve_circle_collision(pos[0], pos[2], 0.55, pos[1]);
         let ([vx_r, vz_r], hit_veh): ([f32; 2], bool) =
             vehicles.resolve_foot_collision(rx, rz, 0.45, pos[1]);
-        pos[0] = vx_r;
-        pos[2] = vz_r;
+        if hit_veh {
+            let ([cx2, cz2], _): ([f32; 2], bool) =
+                city.resolve_circle_collision(vx_r, vz_r, 0.55, pos[1]);
+            rx = cx2;
+            rz = cz2;
+        } else {
+            rx = vx_r;
+            rz = vz_r;
+        }
+        pos[0] = rx;
+        pos[2] = rz;
         if hit_bldg || hit_veh {
             p.set_yaw(p.get_yaw() + FRAC_PI_2);
         }

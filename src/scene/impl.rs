@@ -261,8 +261,10 @@ impl ViceScene {
                         .resolve_circle_collision(exit_x, exit_z, 0.48, gy);
                     let ([vx, vz], _): ([f32; 2], bool) =
                         self.get_vehicles().resolve_foot_collision(bx, bz, 0.50, gy);
-                    exit_x = vx;
-                    exit_z = vz;
+                    let ([fx, fz], _): ([f32; 2], bool) =
+                        self.get_city().resolve_circle_collision(vx, vz, 0.48, gy);
+                    exit_x = fx;
+                    exit_z = fz;
                     let safe_gy: f32 = self.get_city().ground_height_at(exit_x, exit_z);
                     self.set_player_pos([exit_x, safe_gy + 0.05, exit_z]);
                     self.set_player_vel([0.0, 0.0, 0.0]);
@@ -1170,14 +1172,44 @@ impl GameScene for ViceScene {
                 pos[0] += vel[0] * sim_dt;
                 pos[1] += vel[1] * sim_dt;
                 pos[2] += vel[2] * sim_dt;
-                let ([rx_p, rz_p], _): ([f32; 2], bool) = self
+                let (mut px_c, mut pz_c): (f32, f32) = (pos[0], pos[2]);
+                for _ in 0..2_usize {
+                    let ([rx_p, rz_p], _): ([f32; 2], bool) = self
+                        .get_city()
+                        .resolve_circle_collision(px_c, pz_c, 0.45, pos[1]);
+                    let mut sx_p: f32 = rx_p;
+                    let mut sz_p: f32 = rz_p;
+                    for sp in self.get_street_props() {
+                        if sp.get_knocked() {
+                            continue;
+                        }
+                        let spp: [f32; 3] = sp.get_pos();
+                        if (pos[1] - spp[1]).abs() > 1.8 {
+                            continue;
+                        }
+                        let sps: [f32; 3] = sp.get_scale();
+                        let sr: f32 = sps[0].max(sps[2]) * 0.5 + 0.45;
+                        let dx_s: f32 = sx_p - spp[0];
+                        let dz_s: f32 = sz_p - spp[2];
+                        let d2_s: f32 = dx_s * dx_s + dz_s * dz_s;
+                        if d2_s < sr * sr && d2_s > 1e-6 {
+                            let d_s: f32 = d2_s.sqrt();
+                            let push_s: f32 = sr - d_s;
+                            sx_p += (dx_s / d_s) * push_s;
+                            sz_p += (dz_s / d_s) * push_s;
+                        }
+                    }
+                    let ([vx_p, vz_p], _): ([f32; 2], bool) = self
+                        .get_vehicles()
+                        .resolve_foot_collision(sx_p, sz_p, 0.48, pos[1]);
+                    px_c = vx_p;
+                    pz_c = vz_p;
+                }
+                let ([fx_p, fz_p], _): ([f32; 2], bool) = self
                     .get_city()
-                    .resolve_circle_collision(pos[0], pos[2], 0.45, pos[1]);
-                let ([vx_p, vz_p], _): ([f32; 2], bool) = self
-                    .get_vehicles()
-                    .resolve_foot_collision(rx_p, rz_p, 0.48, pos[1]);
-                pos[0] = vx_p;
-                pos[2] = vz_p;
+                    .resolve_circle_collision(px_c, pz_c, 0.45, pos[1]);
+                pos[0] = fx_p;
+                pos[2] = fz_p;
                 let g_next: f32 = self.get_city().ground_height_at(pos[0], pos[2]);
                 if pos[1] <= g_next {
                     pos[1] = g_next;
