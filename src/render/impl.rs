@@ -1,5 +1,6 @@
 use super::*;
 
+/// Inherent implementation of [`GpuCityRenderer`].
 impl GpuCityRenderer {
     /// Synthesizes all 24 512x512 seamless PBR materials and loads all 23 Blender 5.3.0 GLB assets.
     ///
@@ -89,6 +90,55 @@ impl GpuCityRenderer {
             });
             b.set_lod_level(0);
             batches.push(b);
+        }
+    }
+
+    /// Emits a prototype using the GPU skinning pipeline and an offset into the frame bone palette.
+    ///
+    /// # Arguments
+    /// - `MeshAssetId` - Resident skinned character prototype.
+    /// - `[f32; 16]` - Character root transform.
+    /// - `u32` - First bone matrix in the frame palette.
+    /// - `&mut Vec<GpuPbrInstance3D>` - Frame instances.
+    /// - `&mut Vec<GpuPbrDrawBatch>` - Frame draw batches.
+    /// - `&mut usize` - Running triangle count.
+    fn emit_skinned_prototype(
+        &self,
+        id: MeshAssetId,
+        model: [f32; 16],
+        bone_offset: u32,
+        instances: &mut Vec<GpuPbrInstance3D>,
+        batches: &mut Vec<GpuPbrDrawBatch>,
+        tri_count: &mut usize,
+    ) {
+        let proto: &MeshPrototype = self.get_assets().prototype(id);
+        let bmin: [f32; 3] = proto.get_bounds_min();
+        let bext: [f32; 3] = proto.get_bounds_extent();
+        let instance_idx: u32 = instances.len() as u32;
+        instances.push(GpuPbrInstance3D::new(
+            model,
+            [bmin[0], bmin[1], bmin[2], 0.0],
+            [bext[0], bext[1], bext[2], 0.0],
+            [0, bone_offset, 0, PBR_INST_FLAG_SKINNED],
+        ));
+        *tri_count += proto.get_triangle_count();
+        for slice in proto.get_slices() {
+            let mut batch: GpuPbrDrawBatch = GpuPbrDrawBatch::default();
+            batch.set_index_start(slice.get_index_start());
+            batch.set_index_count(slice.get_index_count());
+            batch.set_base_vertex(slice.get_base_vertex());
+            batch.set_instance_start(instance_idx);
+            batch.set_instance_count(1);
+            batch.set_material_index(slice.get_material_index());
+            let pso: u8 = if slice.get_is_translucent() {
+                PBR_PSO_VARIANT_ALPHA_BLEND
+            } else {
+                PBR_PSO_VARIANT_SKINNED
+            };
+            batch.set_pso_variant(pso);
+            batch.set_sort_key(((pso as u64) << 56) | slice.get_material_index() as u64);
+            batch.set_lod_level(0);
+            batches.push(batch);
         }
     }
 
@@ -327,6 +377,8 @@ impl GpuCityRenderer {
         frame_instances.clear();
         let mut frame_batches: Vec<GpuPbrDrawBatch> = take(pbr.get_mut_draw_batches());
         frame_batches.clear();
+        let mut frame_bone_matrices: Vec<[f32; 16]> = take(pbr.get_mut_bone_matrices());
+        frame_bone_matrices.clear();
         let mut tri_count: usize = self.get_assets().get_static_triangles();
         let smin: [f32; 3] = self.get_assets().get_static_bounds_min();
         let sext: [f32; 3] = self.get_assets().get_static_bounds_extent();
@@ -495,13 +547,17 @@ impl GpuCityRenderer {
             };
             let ragdoll: bool = p.get_ragdoll_timer() > 0.0;
             if d2 <= npc_rig_lod_sq {
+                let mut character_frame: CharacterFrameBuffers<'_> = CharacterFrameBuffers::new(
+                    &mut frame_bone_matrices,
+                    &mut frame_instances,
+                    &mut frame_batches,
+                    &mut tri_count,
+                );
                 self.emit_blender_character(
                     char_mesh,
                     (pp, [p.get_yaw(), p.get_walk_phase()]),
                     (p.get_role() != PedRole::Civilian, ragdoll),
-                    &mut frame_instances,
-                    &mut frame_batches,
-                    &mut tri_count,
+                    &mut character_frame,
                 );
             } else {
                 let torso_m: [f32; 16] = yaw_pitch_roll_mat4(
@@ -526,6 +582,12 @@ impl GpuCityRenderer {
                 Protagonist::Franklin => MeshAssetId::CharFranklin,
                 Protagonist::Trevor => MeshAssetId::CharTrevor,
             };
+            let mut character_frame: CharacterFrameBuffers<'_> = CharacterFrameBuffers::new(
+                &mut frame_bone_matrices,
+                &mut frame_instances,
+                &mut frame_batches,
+                &mut tri_count,
+            );
             self.emit_blender_character(
                 hero_mesh,
                 (
@@ -533,9 +595,7 @@ impl GpuCityRenderer {
                     [params.get_player_yaw(), params.get_player_walk_cycle()],
                 ),
                 (true, false),
-                &mut frame_instances,
-                &mut frame_batches,
-                &mut tri_count,
+                &mut character_frame,
             );
         }
         for svc in city.get_services() {
@@ -639,6 +699,7 @@ impl GpuCityRenderer {
         pbr.set_materials(frame_materials);
         pbr.set_instances(frame_instances);
         pbr.set_draw_batches(frame_batches);
+        pbr.set_bone_matrices(frame_bone_matrices);
         pbr.set_mesh_buffer(Arc::clone(self.get_assets().get_gpu_buffer()));
         ctx.submit_gpu_scene_pass(
             Rect::new(0.0, 0.0, vp_w, vp_h),
@@ -730,137 +791,79 @@ impl GpuCityRenderer {
         let _: u32 = ENTITY_MAT_INDEX;
     }
 
-    /// Emits a sculpted Blender 5.3.0 character torso with hierarchical 2-bone FK anatomical arms and legs.
+    /// Emits one unified full-body character using its imported GPU-skinned humanoid rig.
     ///
     /// # Arguments
     ///
     /// - `MeshAssetId` - Blender character torso prototype (`CharMichael`, `CharFranklin`, `CharTrevor`, `CharPolice`, `CharCivilian`).
     /// - `([f32; 3], [f32; 2])` - `(foot_position, [yaw, walk_phase])`.
     /// - `(bool, bool)` - `(armed, ragdoll)` character combat and physics flags.
-    /// - `&mut Vec<GpuPbrInstance3D>` - Frame instances.
-    /// - `&mut Vec<GpuPbrDrawBatch>` - Frame draw batches.
-    /// - `&mut usize` - Running triangle count.
+    /// - `&mut CharacterFrameBuffers<'_>` - Frame-local instance, draw and skinning buffers.
     fn emit_blender_character(
         &self,
         char_mesh: MeshAssetId,
         pose: ([f32; 3], [f32; 2]),
         flags: (bool, bool),
-        instances: &mut Vec<GpuPbrInstance3D>,
-        batches: &mut Vec<GpuPbrDrawBatch>,
-        tri_count: &mut usize,
+        frame: &mut CharacterFrameBuffers<'_>,
     ) {
         let (armed, ragdoll): (bool, bool) = flags;
         let (pos, anim): ([f32; 3], [f32; 2]) = pose;
         let yaw: f32 = anim[0];
         let phase: f32 = anim[1];
         let s_ph: f32 = phase.sin();
-        let c_ph: f32 = phase.cos();
         let bob: f32 = if ragdoll { 0.18 } else { s_ph.abs() * 0.04 };
         let pitch: f32 = if ragdoll { FRAC_PI_2 } else { 0.0 };
         let roll: f32 = if ragdoll { 0.0 } else { s_ph * 0.03 };
         let root_m: [f32; 16] =
             yaw_pitch_roll_mat4([pos[0], pos[1] + bob, pos[2]], yaw, pitch, roll, 1.0);
-        self.emit_prototype(char_mesh, root_m, instances, batches, tri_count);
-        let l_thigh_p: f32 = if ragdoll { -0.35 } else { s_ph * 0.62 };
-        let r_thigh_p: f32 = if ragdoll { 0.25 } else { -s_ph * 0.62 };
-        let l_knee_p: f32 = if ragdoll {
-            -0.25
-        } else {
-            -c_ph.max(0.0) * 0.72 - 0.06
-        };
-        let r_knee_p: f32 = if ragdoll {
-            -0.30
-        } else {
-            -(-c_ph).max(0.0) * 0.72 - 0.06
-        };
-        let l_arm_p: f32 = if ragdoll {
-            1.1
-        } else if armed {
-            0.35 + (-s_ph) * 0.15
-        } else {
-            -s_ph * 0.48
-        };
-        let r_arm_p: f32 = if ragdoll {
-            0.9
-        } else if armed {
-            1.12
-        } else {
-            s_ph * 0.48
-        };
-        let l_elb_p: f32 = if ragdoll {
-            0.35
-        } else if armed {
-            0.65
-        } else {
-            0.22 + (-s_ph).max(0.0) * 0.45
-        };
-        let r_elb_p: f32 = if ragdoll {
-            0.40
-        } else if armed {
-            0.38
-        } else {
-            0.22 + s_ph.max(0.0) * 0.45
-        };
-        let leg_specs: [([f32; 3], f32, f32); 2] = [
-            ([-0.105, 0.90, 0.0], l_thigh_p, l_knee_p),
-            ([0.105, 0.90, 0.0], r_thigh_p, r_knee_p),
-        ];
-        for (hip_off, hip_pitch, knee_pitch) in leg_specs {
-            let hip_local: [f32; 16] = yaw_pitch_roll_mat4(hip_off, 0.0, hip_pitch, 0.0, 1.0);
-            let hip_world: [f32; 16] = mat4_mul(root_m, hip_local);
+        let proto: &MeshPrototype = self.get_assets().prototype(char_mesh);
+        let Some(rig) = proto.try_get_skeleton() else {
             self.emit_prototype(
-                MeshAssetId::CharLegThigh,
-                hip_world,
-                instances,
-                batches,
-                tri_count,
+                char_mesh,
+                root_m,
+                frame.instances,
+                frame.batches,
+                frame.tri_count,
             );
-            let knee_local: [f32; 16] =
-                yaw_pitch_roll_mat4([0.0, -0.42, 0.0], 0.0, knee_pitch, 0.0, 1.0);
-            let knee_world: [f32; 16] = mat4_mul(hip_world, knee_local);
+            return;
+        };
+        if frame.bone_matrices.len().saturating_add(rig.joint_count()) > SKIN_MAX_BONES {
             self.emit_prototype(
-                MeshAssetId::CharLegShin,
-                knee_world,
-                instances,
-                batches,
-                tri_count,
+                char_mesh,
+                root_m,
+                frame.instances,
+                frame.batches,
+                frame.tri_count,
             );
+            return;
         }
-        let arm_specs: [([f32; 3], f32, f32, f32); 2] = [
-            ([-0.215, 1.41, 0.0], l_arm_p, l_elb_p, -0.06),
-            ([0.215, 1.41, 0.0], r_arm_p, r_elb_p, 0.06),
-        ];
-        for (sh_off, sh_pitch, elb_pitch, sh_roll) in arm_specs {
-            let sh_local: [f32; 16] = yaw_pitch_roll_mat4(sh_off, 0.0, sh_pitch, sh_roll, 1.0);
-            let sh_world: [f32; 16] = mat4_mul(root_m, sh_local);
-            self.emit_prototype(
-                MeshAssetId::CharArmUpper,
-                sh_world,
-                instances,
-                batches,
-                tri_count,
-            );
-            let elb_local: [f32; 16] =
-                yaw_pitch_roll_mat4([0.0, -0.28, 0.0], 0.0, elb_pitch, 0.0, 1.0);
-            let elb_world: [f32; 16] = mat4_mul(sh_world, elb_local);
-            self.emit_prototype(
-                MeshAssetId::CharArmFore,
-                elb_world,
-                instances,
-                batches,
-                tri_count,
-            );
-        }
-        if armed && !ragdoll {
-            let gun_local: [f32; 16] = trs_mat4([0.22, 1.32, 0.48], 0.0, [0.06, 0.09, 0.52]);
-            let gun_world: [f32; 16] = mat4_mul(root_m, gun_local);
+        let params: CharacterPoseParams = CharacterPoseParams::new(phase, 1.0, armed, ragdoll, 0.0);
+        let evaluated: EvaluatedSkeletonPose = rig.evaluate_pose(&params);
+        let bone_offset: u32 = frame.bone_matrices.len() as u32;
+        frame
+            .bone_matrices
+            .extend_from_slice(evaluated.get_skin_matrices());
+        self.emit_skinned_prototype(
+            char_mesh,
+            root_m,
+            bone_offset,
+            frame.instances,
+            frame.batches,
+            frame.tri_count,
+        );
+        if armed
+            && !ragdoll
+            && let Some(hand_m) = rig.joint_world_matrix(&evaluated, HumanoidBone::HandR, root_m)
+        {
+            let gun_local: [f32; 16] = trs_mat4([0.0, 0.0, 0.0], 0.0, [0.06, 0.09, 0.52]);
+            let gun_world: [f32; 16] = mat4_mul(hand_m, gun_local);
             self.emit_box(
                 gun_world,
                 MaterialId::ChromeAlloy.index() as u32,
                 false,
-                instances,
-                batches,
-                tri_count,
+                frame.instances,
+                frame.batches,
+                frame.tri_count,
             );
         }
     }

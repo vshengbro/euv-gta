@@ -18,6 +18,7 @@ mod npc;
 mod player;
 mod render;
 mod scene;
+mod skeleton;
 mod ui;
 mod vehicle;
 mod vfx;
@@ -39,6 +40,7 @@ pub use npc::*;
 pub use player::*;
 pub use render::*;
 pub use scene::*;
+pub use skeleton::*;
 pub use ui::*;
 pub use vehicle::*;
 pub use vfx::*;
@@ -70,10 +72,12 @@ use euv::{
     AlphaMode3D, App, AppConfig, Color, DirectGpuScenePass, FlexFactor, FrameStats, GameEngineHost,
     GameRenderContext, GameScene, GpuMaterialData3D, GpuPackedLocalLight, GpuPbrDrawBatch,
     GpuPbrInstance3D, GpuPbrMeshBuffer, GpuPbrScenePass, GpuTextureMipUpload, HeadlessPlatform,
-    InputState, KeyCode, Length, MemoryGltfResolver, Mesh3D, PBR_PSO_VARIANT_ALPHA_BLEND,
-    PBR_PSO_VARIANT_OPAQUE, PlatformBackend, PlatformError, PlatformKind, Point, PointerButton,
-    PresentMode, PrincipledMaterial3D, QuantizedVertex3D, Rect, RenderConfig, RenderMode,
-    SafeAreaInsets, Signal, Size, Style, TextureSlot3D, Vec3, Vertex3D, style,
+    ImportedScene3D, ImportedSkin3D, InputState, KeyCode, Length, Mat4, MemoryGltfResolver, Mesh3D,
+    MeshSkinInfluence3D, PBR_INST_FLAG_SKINNED, PBR_PSO_VARIANT_ALPHA_BLEND,
+    PBR_PSO_VARIANT_OPAQUE, PBR_PSO_VARIANT_SKINNED, PlatformBackend, PlatformError, PlatformKind,
+    Point, PointerButton, PresentMode, PrincipledMaterial3D, QuantizedSkinVertex3D,
+    QuantizedVertex3D, Quat, Rect, RenderConfig, RenderMode, SKIN_MAX_BONES, SafeAreaInsets,
+    SceneGraph3D, SceneNode3D, Signal, Size, Style, TextureSlot3D, Vec3, Vertex3D, style,
 };
 #[cfg(target_arch = "wasm32")]
 use euv::{

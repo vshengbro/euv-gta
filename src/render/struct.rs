@@ -1,5 +1,14 @@
 use super::*;
 
+/// Mutable render destinations shared by all character draw submissions in one frame.
+#[derive(New)]
+pub(crate) struct CharacterFrameBuffers<'a> {
+    pub(crate) bone_matrices: &'a mut Vec<[f32; 16]>,
+    pub(crate) instances: &'a mut Vec<GpuPbrInstance3D>,
+    pub(crate) batches: &'a mut Vec<GpuPbrDrawBatch>,
+    pub(crate) tri_count: &'a mut usize,
+}
+
 /// Camera pose and projection parameters for rendering a Vice Coast frame.
 #[derive(Clone, Copy, CustomDebug, Getter, New)]
 pub struct CameraParams {

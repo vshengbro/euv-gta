@@ -25,6 +25,9 @@ pub struct MeshPrototype {
     pub(crate) slices: Vec<PackedSubMesh>,
     #[get(type(copy))]
     pub(crate) triangle_count: usize,
+    /// Optional glTF humanoid skin rig used for GPU skeletal animation.
+    #[get(skip)]
+    pub(crate) skeleton: Option<CharacterSkeletonRig>,
 }
 
 /// Resident GPU mesh library holding all static city geometry and Blender 5.3.0 GLB assets.

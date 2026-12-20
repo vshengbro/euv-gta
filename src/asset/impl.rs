@@ -40,3 +40,14 @@ impl AssetMeshLibrary {
         &self.get_prototypes()[asset.index()]
     }
 }
+
+/// Inherent implementation of [`MeshPrototype`].
+impl MeshPrototype {
+    /// Borrows the optional skeletal rig without cloning its joint palette.
+    ///
+    /// # Returns
+    /// - `Option<&CharacterSkeletonRig>` - Imported humanoid rig, when this prototype is skinned.
+    pub fn try_get_skeleton(&self) -> Option<&CharacterSkeletonRig> {
+        self.skeleton.as_ref()
+    }
+}

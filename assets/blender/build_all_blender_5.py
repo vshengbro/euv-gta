@@ -285,16 +285,18 @@ def add_torus_ring(bm, center, major_r, minor_r, maj_segs=28, min_segs=10, mat_i
     add_loft_rings(bm, rings, mat_idx=mat_idx, cap_start=False, cap_end=False)
 
 
-def export_glb(filename):
+def export_glb(filename, apply_modifiers=True):
     out_path = os.path.join(OUT_DIR, filename)
     bpy.ops.export_scene.gltf(
         filepath=out_path,
         export_format="GLB",
         export_yup=True,
-        export_apply=True,
+        export_apply=apply_modifiers,
         export_normals=True,
         export_texcoords=True,
         export_materials="EXPORT",
+        export_skins=True,
+        export_def_bones=True,
         export_draco_mesh_compression_enable=False,
     )
     sz = os.path.getsize(out_path)
@@ -306,6 +308,75 @@ def export_glb(filename):
 #    All limb segments place their anatomical spherical joint center at (0, 0, 0)
 #    so hierarchical 2-bone FK animation in Rust has ZERO gaps and ZERO creases!
 # =============================================================================
+
+
+def create_humanoid_armature(mesh_obj):
+    """Adds a real 18-joint humanoid Armature modifier with normalized vertex weights."""
+    specs = [
+        ("Root", (0.0, 0.0, 0.0), (0.0, 0.0, 0.9), None),
+        ("Pelvis", (0.0, 0.0, 0.82), (0.0, 0.0, 1.0), "Root"),
+        ("Spine", (0.0, 0.0, 1.0), (0.0, 0.0, 1.25), "Pelvis"),
+        ("Chest", (0.0, 0.0, 1.25), (0.0, 0.0, 1.42), "Spine"),
+        ("Neck", (0.0, 0.0, 1.42), (0.0, 0.0, 1.54), "Chest"),
+        ("Head", (0.0, 0.0, 1.54), (0.0, 0.0, 1.74), "Neck"),
+        ("UpperArm.L", (-0.22, 0.0, 1.39), (-0.25, 0.0, 1.14), "Chest"),
+        ("Forearm.L", (-0.25, 0.0, 1.14), (-0.25, 0.0, 0.95), "UpperArm.L"),
+        ("Hand.L", (-0.25, 0.0, 0.95), (-0.25, -0.05, 0.88), "Forearm.L"),
+        ("UpperArm.R", (0.22, 0.0, 1.39), (0.25, 0.0, 1.14), "Chest"),
+        ("Forearm.R", (0.25, 0.0, 1.14), (0.25, 0.0, 0.95), "UpperArm.R"),
+        ("Hand.R", (0.25, 0.0, 0.95), (0.25, -0.05, 0.88), "Forearm.R"),
+        ("Thigh.L", (-0.105, 0.0, 0.88), (-0.105, 0.0, 0.45), "Pelvis"),
+        ("Shin.L", (-0.105, 0.0, 0.45), (-0.105, 0.0, 0.11), "Thigh.L"),
+        ("Foot.L", (-0.105, 0.0, 0.11), (-0.105, -0.18, 0.08), "Shin.L"),
+        ("Thigh.R", (0.105, 0.0, 0.88), (0.105, 0.0, 0.45), "Pelvis"),
+        ("Shin.R", (0.105, 0.0, 0.45), (0.105, 0.0, 0.11), "Thigh.R"),
+        ("Foot.R", (0.105, 0.0, 0.11), (0.105, -0.18, 0.08), "Shin.R"),
+    ]
+    armature = bpy.data.armatures.new(mesh_obj.name + "Armature")
+    armature_obj = bpy.data.objects.new(mesh_obj.name + "Armature", armature)
+    bpy.context.scene.collection.objects.link(armature_obj)
+    bpy.context.view_layer.objects.active = armature_obj
+    armature_obj.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    edit_bones = {}
+    for name, head, tail, parent_name in specs:
+        bone = armature.edit_bones.new(name)
+        bone.head = Vector(head)
+        bone.tail = Vector(tail)
+        bone.use_deform = True
+        if parent_name is not None:
+            bone.parent = edit_bones[parent_name]
+            bone.use_connect = False
+        edit_bones[name] = bone
+    bpy.ops.object.mode_set(mode="OBJECT")
+    groups = {name: mesh_obj.vertex_groups.new(name=name) for name, *_ in specs}
+
+    def segment_distance(point, head, tail):
+        delta = tail - head
+        length_sq = max(delta.length_squared, 1e-8)
+        t = max(0.0, min(1.0, (point - head).dot(delta) / length_sq))
+        return (point - (head + delta * t)).length
+
+    segments = [
+        (name, Vector(head), Vector(tail)) for name, head, tail, _parent in specs
+    ]
+    for vertex in mesh_obj.data.vertices:
+        point = vertex.co
+        nearest = sorted(
+            ((segment_distance(point, head, tail), name) for name, head, tail in segments),
+            key=lambda item: item[0],
+        )[:4]
+        raw = [(name, 1.0 / max(distance, 0.025) ** 2) for distance, name in nearest]
+        weight_sum = sum(weight for _name, weight in raw)
+        for name, weight in raw:
+            groups[name].add([vertex.index], weight / weight_sum, "REPLACE")
+    modifier = mesh_obj.modifiers.new(name="HumanoidSkin", type="ARMATURE")
+    modifier.object = armature_obj
+    modifier.use_vertex_groups = True
+    mesh_obj.parent = armature_obj
+    mesh_obj.parent_type = "OBJECT"
+    mesh_obj.matrix_parent_inverse = armature_obj.matrix_world.inverted()
+    return armature_obj
 
 
 def build_character_torso_glb(filename, outfit_cfg):
@@ -398,8 +469,23 @@ def build_character_torso_glb(filename, outfit_cfg):
             add_box(bm, (sx, -0.118, 1.648), (0.048, 0.022, 0.028), mat_idx=6, bevel_width=0.005)
         add_box(bm, (0.0, -0.122, 1.652), (0.028, 0.014, 0.008), mat_idx=6)
 
-    finalize_bmesh_object(filename.replace(".glb", ""), bm, mats, smooth=True, uv_scale=(2.0, 2.0, 2.0))
-    export_glb(filename)
+    # Full-body limb geometry is part of the same deformable mesh, not separate rigid props.
+    for sx in (-1.0, 1.0):
+        add_cyl(bm, (sx * 0.105, 0.0, 0.64), 0.070, 0.086, 0.42, segs=18, mat_idx=4)
+        add_sphere(bm, (sx * 0.105, 0.0, 0.43), (0.074, 0.074, 0.074), 14, 10, mat_idx=4)
+        add_cyl(bm, (sx * 0.105, 0.0, 0.27), 0.052, 0.068, 0.34, segs=18, mat_idx=4)
+        add_box(bm, (sx * 0.105, -0.075, 0.055), (0.115, 0.245, 0.105), mat_idx=5, bevel_width=0.022)
+        add_cyl(bm, (sx * 0.235, 0.0, 1.265), 0.052, 0.066, 0.27, segs=16, mat_idx=2)
+        add_sphere(bm, (sx * 0.25, 0.0, 1.125), (0.055, 0.055, 0.055), 12, 8, mat_idx=2)
+        add_cyl(bm, (sx * 0.25, 0.0, 1.045), 0.041, 0.052, 0.19, segs=16, mat_idx=2)
+        add_sphere(bm, (sx * 0.25, -0.018, 0.945), (0.045, 0.055, 0.052), 12, 8, mat_idx=0)
+        add_box(bm, (sx * 0.25, -0.035, 0.905), (0.052, 0.075, 0.055), mat_idx=0, bevel_width=0.012)
+
+    mesh_obj = finalize_bmesh_object(
+        filename.replace(".glb", ""), bm, mats, smooth=True, uv_scale=(2.0, 2.0, 2.0)
+    )
+    create_humanoid_armature(mesh_obj)
+    export_glb(filename, apply_modifiers=False)
 
 
 def build_articulated_limb_glbs():

@@ -58,18 +58,18 @@ Prebuilt installers and packages for Windows, macOS, Linux, Android (`.apk`), iO
 
 ## Workspace Architecture
 
-| Path | Responsibility |
-| :--- | :------------- |
-| `src/app/` | Native, mobile bridge, and WebAssembly entrypoints. |
-| `src/city/` | District layout, rotated building/prop colliders, and spatial grid. |
-| `src/vehicle/`, `src/npc/` | Vehicle dynamics, OBB collision, traffic, pedestrians, and wanted level. |
-| `src/player/`, `src/combat/`, `src/mission/` | Protagonist profiles, weapons, ballistics, and missions. |
-| `src/asset/`, `src/material/`, `src/render/` | glTF loader, PBR materials, culling, light budgets, and GPU passes. |
-| `src/input/`, `src/ui/`, `src/audio/`, `src/vfx/` | Desktop/swipe controls, safe-area responsive HUD, audio, and effects. |
-| `src/scene/`, `src/atmosphere/` | Scene orchestration, weather, and day-night lighting. |
-| `assets/blender/`, `assets/models/` | Blender 5.3.0 modeling script and exported `.glb` assets. |
-| `scripts/ci/` | Signed Android APK and iOS Simulator `.app` bundle builders. |
-| `tests/` | Collision, simulation, and gameplay regression test suites. |
+| Path                                              | Responsibility                                                           |
+| :------------------------------------------------ | :----------------------------------------------------------------------- |
+| `src/app/`                                        | Native, mobile bridge, and WebAssembly entrypoints.                      |
+| `src/city/`                                       | District layout, rotated building/prop colliders, and spatial grid.      |
+| `src/vehicle/`, `src/npc/`                        | Vehicle dynamics, OBB collision, traffic, pedestrians, and wanted level. |
+| `src/player/`, `src/combat/`, `src/mission/`      | Protagonist profiles, weapons, ballistics, and missions.                 |
+| `src/asset/`, `src/material/`, `src/render/`      | glTF loader, PBR materials, culling, light budgets, and GPU passes.      |
+| `src/input/`, `src/ui/`, `src/audio/`, `src/vfx/` | Desktop/swipe controls, safe-area responsive HUD, audio, and effects.    |
+| `src/scene/`, `src/atmosphere/`                   | Scene orchestration, weather, and day-night lighting.                    |
+| `assets/blender/`, `assets/models/`               | Blender 5.3.0 modeling script and exported `.glb` assets.                |
+| `scripts/ci/`                                     | Signed Android APK and iOS Simulator `.app` bundle builders.             |
+| `tests/`                                          | Collision, simulation, and gameplay regression test suites.              |
 
 ---
 

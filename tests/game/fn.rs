@@ -248,3 +248,152 @@ fn anti_clipping_rotated_buildings_obb_vehicles_and_grounded_props() {
         city.resolve_obb_collision(820.0, 12.6, 0.0, (hx, hz), 1.5);
     assert!(g_hit && gz < 12.6);
 }
+
+#[test]
+fn character_skeleton_rig_glb_skinning_fk_and_gpu_buffers() {
+    let character_glbs: [(&str, MeshAssetId); 5] = [
+        ("character_michael.glb", MeshAssetId::CharMichael),
+        ("character_franklin.glb", MeshAssetId::CharFranklin),
+        ("character_trevor.glb", MeshAssetId::CharTrevor),
+        ("character_police.glb", MeshAssetId::CharPolice),
+        ("character_civilian.glb", MeshAssetId::CharCivilian),
+    ];
+    for &(label, _) in &character_glbs {
+        let maybe_asset = ALL_BLENDER_GLBS.iter().find(|&&(name, _)| name == label);
+        assert!(maybe_asset.is_some(), "missing character GLB {label}");
+        let Some(asset) = maybe_asset else {
+            continue;
+        };
+        let parsed_scene = MemoryGltfResolver::parse_glb_bytes(asset.1);
+        assert!(
+            parsed_scene.is_ok(),
+            "failed to parse {label}: {parsed_scene:?}"
+        );
+        let Ok(scene) = parsed_scene else {
+            continue;
+        };
+        assert!(
+            !scene.get_skins().is_empty(),
+            "{label} must export a real glTF skin / armature"
+        );
+        let skin = &scene.get_skins()[0];
+        assert!(
+            skin.get_joints().len() >= HUMANOID_BONE_COUNT,
+            "{label} must have at least {HUMANOID_BONE_COUNT} joints, got {}",
+            skin.get_joints().len()
+        );
+        assert_eq!(
+            skin.get_inverse_bind_matrices().len(),
+            skin.get_joints().len(),
+            "{label} inverse bind matrices must match joint count"
+        );
+        let mut min_y: f32 = f32::MAX;
+        let mut max_y: f32 = f32::MIN;
+        for mesh in scene.get_meshes() {
+            assert_eq!(
+                mesh.get_skin_influences().len(),
+                mesh.get_vertices().len(),
+                "{label} mesh primitive must carry per-vertex JOINTS_0/WEIGHTS_0 skin influences"
+            );
+            for vert in mesh.get_vertices() {
+                let y: f32 = vert.get_position().get_y();
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+            }
+            for inf in mesh.get_skin_influences() {
+                let w: [f32; 4] = inf.get_weights_0();
+                let wsum: f32 = w[0] + w[1] + w[2] + w[3];
+                assert!(
+                    (wsum - 1.0).abs() < 0.05,
+                    "{label} vertex skin weights must be normalized, got {wsum}"
+                );
+            }
+        }
+        assert!(
+            min_y <= 0.05 && max_y >= 1.65,
+            "{label} must be a unified full-body character (min_y={min_y}, max_y={max_y})"
+        );
+    }
+
+    let city: CityWorld = CityWorld::generate();
+    let lib: AssetMeshLibrary = AssetMeshLibrary::build(&city);
+    let gpu_buf = lib.get_gpu_buffer();
+    assert_eq!(
+        gpu_buf.get_skin_vertices().len(),
+        gpu_buf.get_vertices().len(),
+        "GPU mesh buffer skin_vertices must align 1:1 with vertices"
+    );
+
+    for &(_, asset_id) in &character_glbs {
+        let proto: &MeshPrototype = lib.prototype(asset_id);
+        let maybe_rig: Option<&CharacterSkeletonRig> = proto.try_get_skeleton();
+        assert!(
+            maybe_rig.is_some(),
+            "{asset_id:?} prototype missing CharacterSkeletonRig"
+        );
+        let Some(rig) = maybe_rig else {
+            continue;
+        };
+        assert!(rig.is_complete_humanoid());
+        assert_eq!(rig.joint_count(), HUMANOID_BONE_COUNT);
+
+        let rest: EvaluatedSkeletonPose = rig.evaluate_rest_pose();
+        assert_eq!(rest.get_skin_matrices().len(), HUMANOID_BONE_COUNT);
+        for (j, mat) in rest.get_skin_matrices().iter().enumerate() {
+            for col in 0..4_usize {
+                for row in 0..4_usize {
+                    let expected: f32 = if col == row { 1.0 } else { 0.0 };
+                    let actual: f32 = mat[col * 4 + row];
+                    assert!(
+                        (actual - expected).abs() < 1e-2,
+                        "{asset_id:?} joint {j} rest skin matrix[{col},{row}]={actual}, expected {expected}"
+                    );
+                }
+            }
+        }
+
+        let walk_pose: EvaluatedSkeletonPose =
+            rig.evaluate_pose(&CharacterPoseParams::new(1.1, 4.5, false, false, 0.0));
+        let maybe_thigh_l: Option<usize> = rig.bone_index(HumanoidBone::ThighL);
+        let maybe_shin_l: Option<usize> = rig.bone_index(HumanoidBone::ShinL);
+        let maybe_thigh_r: Option<usize> = rig.bone_index(HumanoidBone::ThighR);
+        let maybe_arm_l: Option<usize> = rig.bone_index(HumanoidBone::UpperArmL);
+        assert!(maybe_thigh_l.is_some());
+        assert!(maybe_shin_l.is_some());
+        assert!(maybe_thigh_r.is_some());
+        assert!(maybe_arm_l.is_some());
+        let (Some(thigh_l), Some(shin_l), Some(thigh_r), Some(arm_l)) =
+            (maybe_thigh_l, maybe_shin_l, maybe_thigh_r, maybe_arm_l)
+        else {
+            continue;
+        };
+        assert_ne!(
+            walk_pose.get_skin_matrices()[thigh_l],
+            rest.get_skin_matrices()[thigh_l],
+            "ThighL must deform during walk cycle"
+        );
+        assert_ne!(
+            walk_pose.get_skin_matrices()[shin_l],
+            walk_pose.get_skin_matrices()[thigh_l],
+            "ShinL must apply child knee rotation on top of ThighL"
+        );
+        assert_ne!(
+            walk_pose.get_skin_matrices()[thigh_l],
+            walk_pose.get_skin_matrices()[thigh_r],
+            "Left and right thighs must swing out of phase"
+        );
+        assert_ne!(
+            walk_pose.get_skin_matrices()[arm_l],
+            rest.get_skin_matrices()[arm_l],
+            "UpperArmL must counter-swing during walk cycle"
+        );
+        let right_hand: Option<[f32; 16]> = rig.joint_world_matrix(
+            &walk_pose,
+            HumanoidBone::HandR,
+            [
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+            ],
+        );
+        assert!(right_hand.is_some());
+    }
+}

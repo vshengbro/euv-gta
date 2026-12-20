@@ -110,11 +110,16 @@ fn ortho_tangent(n: [f32; 3]) -> [f32; 3] {
 ///
 /// - `&mut Vec<QuantizedVertex3D>` - Global vertex buffer.
 /// - `&mut Vec<u32>` - Global index buffer.
+/// - `&mut Vec<QuantizedSkinVertex3D>` - Vertex-aligned default skin sidecar.
 ///
 /// # Returns
 ///
 /// - `MeshPrototype` - Unit cube prototype metadata.
-fn pack_unit_box(verts: &mut Vec<QuantizedVertex3D>, inds: &mut Vec<u32>) -> MeshPrototype {
+fn pack_unit_box(
+    verts: &mut Vec<QuantizedVertex3D>,
+    inds: &mut Vec<u32>,
+    skin_vertices: &mut Vec<QuantizedSkinVertex3D>,
+) -> MeshPrototype {
     let bmin: [f32; 3] = [-0.5, -0.5, -0.5];
     let bext: [f32; 3] = [1.0, 1.0, 1.0];
     let base_vertex: u32 = verts.len() as u32;
@@ -189,6 +194,7 @@ fn pack_unit_box(verts: &mut Vec<QuantizedVertex3D>, inds: &mut Vec<u32>) -> Mes
                 [f32_to_f16(uvs[i][0]), f32_to_f16(uvs[i][1])],
                 [255, 255, 255, 255],
             ));
+            skin_vertices.push(QuantizedSkinVertex3D::default());
         }
         inds.extend_from_slice(&[
             local_base,
@@ -206,7 +212,7 @@ fn pack_unit_box(verts: &mut Vec<QuantizedVertex3D>, inds: &mut Vec<u32>) -> Mes
         index_start,
         (inds.len() as u32) - index_start,
     );
-    MeshPrototype::new(bmin, bext, vec![slice], 12)
+    MeshPrototype::new(bmin, bext, vec![slice], 12, None)
 }
 
 /// Maps a Blender Principled BSDF material name to a textured 512x512 Vice Coast PBR [`MaterialId`].
@@ -262,6 +268,59 @@ fn map_blender_material_name(name: &str) -> Option<MaterialId> {
     }
 }
 
+/// Body of the `quantize_mesh_skin` free function.
+///
+/// # Arguments
+///
+/// - `Option<&MeshSkinInfluence3D>` - A `Option<&MeshSkinInfluence3D>` parameter.
+///
+/// # Returns
+///
+/// - `QuantizedSkinVertex3D` - A `QuantizedSkinVertex3D` value.
+fn quantize_mesh_skin(influence: Option<&MeshSkinInfluence3D>) -> QuantizedSkinVertex3D {
+    let Some(source) = influence else {
+        return QuantizedSkinVertex3D::default();
+    };
+    let joints_0: [u16; 4] = source.get_joints_0();
+    let joints_1: [u16; 4] = source.get_joints_1();
+    let weights_0: [f32; 4] = source.get_weights_0();
+    let weights_1: [f32; 4] = source.get_weights_1();
+    let mut candidates: [(u16, f32); 8] = [
+        (joints_0[0], weights_0[0].max(0.0)),
+        (joints_0[1], weights_0[1].max(0.0)),
+        (joints_0[2], weights_0[2].max(0.0)),
+        (joints_0[3], weights_0[3].max(0.0)),
+        (joints_1[0], weights_1[0].max(0.0)),
+        (joints_1[1], weights_1[1].max(0.0)),
+        (joints_1[2], weights_1[2].max(0.0)),
+        (joints_1[3], weights_1[3].max(0.0)),
+    ];
+    candidates.sort_by(|a: &(u16, f32), b: &(u16, f32)| b.1.total_cmp(&a.1));
+    let total: f32 = candidates[..4].iter().map(|item: &(u16, f32)| item.1).sum();
+    if !total.is_finite() || total <= 1e-6 {
+        return QuantizedSkinVertex3D::new([0; 4], [255, 0, 0, 0], 0);
+    }
+    let joints: [u16; 4] = [
+        candidates[0].0,
+        candidates[1].0,
+        candidates[2].0,
+        candidates[3].0,
+    ];
+    let mut weights: [u8; 4] = [0; 4];
+    let mut weight_sum: i32 = 0;
+    let mut max_index: usize = 0;
+    for index in 0..4_usize {
+        let normalized: f32 = candidates[index].1 / total;
+        weights[index] = (normalized * 255.0).round().clamp(0.0, 255.0) as u8;
+        weight_sum += i32::from(weights[index]);
+        if candidates[index].1 > candidates[max_index].1 {
+            max_index = index;
+        }
+    }
+    weights[max_index] = (i32::from(weights[max_index]) + 255 - weight_sum).clamp(0, 255) as u8;
+    QuantizedSkinVertex3D::new(joints, weights, 0)
+}
+
 /// Parses an embedded Blender 5.3.0 `.glb` binary asset and packs all primitives with exact PBR material bindings.
 ///
 /// # Arguments
@@ -269,6 +328,7 @@ fn map_blender_material_name(name: &str) -> Option<MaterialId> {
 /// - `&[u8]` - Raw Khronos `.glb` binary exported from Blender 5.3.0.
 /// - `&mut Vec<QuantizedVertex3D>` - Global vertex buffer.
 /// - `&mut Vec<u32>` - Global index buffer.
+/// - `&mut Vec<QuantizedSkinVertex3D>` - Vertex-aligned GPU skin sidecar.
 /// - `&mut Vec<GpuMaterialData3D>` - Direct Blender Principled BSDF material table for unmapped materials.
 /// - `u32` - Starting GPU material index for `extra_materials`.
 ///
@@ -279,16 +339,18 @@ fn pack_blender_glb(
     glb_bytes: &[u8],
     verts: &mut Vec<QuantizedVertex3D>,
     inds: &mut Vec<u32>,
+    skin_vertices: &mut Vec<QuantizedSkinVertex3D>,
     extra_materials: &mut Vec<GpuMaterialData3D>,
     extra_base_idx: u32,
 ) -> MeshPrototype {
     let Ok(scene) = MemoryGltfResolver::parse_glb_bytes(glb_bytes) else {
-        return pack_unit_box(verts, inds);
+        return pack_unit_box(verts, inds, skin_vertices);
     };
     let meshes: &[Mesh3D] = scene.get_meshes().as_slice();
     let scene_mats: &[PrincipledMaterial3D] = scene.get_materials().as_slice();
+    let skeleton: Option<CharacterSkeletonRig> = CharacterSkeletonRig::from_imported_scene(&scene);
     if meshes.is_empty() {
-        return pack_unit_box(verts, inds);
+        return pack_unit_box(verts, inds, skin_vertices);
     }
     let mut bmin: [f32; 3] = [f32::MAX; 3];
     let mut bmax: [f32; 3] = [f32::MIN; 3];
@@ -304,7 +366,7 @@ fn pack_blender_glb(
         }
     }
     if bmin[0] > bmax[0] {
-        return pack_unit_box(verts, inds);
+        return pack_unit_box(verts, inds, skin_vertices);
     }
     let bext: [f32; 3] = [
         (bmax[0] - bmin[0]).max(0.05),
@@ -316,12 +378,13 @@ fn pack_blender_glb(
     for m in meshes {
         let src_v: &[Vertex3D] = m.get_vertices().as_slice();
         let src_i: &[[u32; 3]] = m.get_indices().as_slice();
+        let influences: &[MeshSkinInfluence3D] = m.get_skin_influences().as_slice();
         if src_v.is_empty() || src_i.is_empty() {
             continue;
         }
         let base_vertex: u32 = verts.len() as u32;
         let index_start: u32 = inds.len() as u32;
-        for v in src_v {
+        for (vertex_index, v) in src_v.iter().enumerate() {
             let p: Vec3 = v.get_position();
             let n: Vec3 = v.get_normal();
             let nv: [f32; 3] = [n.get_x(), n.get_y(), n.get_z()];
@@ -334,6 +397,7 @@ fn pack_blender_glb(
                 [f32_to_f16(uv[0]), f32_to_f16(uv[1])],
                 v.get_color0(),
             ));
+            skin_vertices.push(quantize_mesh_skin(influences.get(vertex_index)));
         }
         for tri in src_i {
             inds.extend_from_slice(tri);
@@ -362,7 +426,7 @@ fn pack_blender_glb(
             (src_i.len() * 3) as u32,
         ));
     }
-    MeshPrototype::new(bmin, bext, slices, total_tris)
+    MeshPrototype::new(bmin, bext, slices, total_tris, skeleton)
 }
 
 /// Appends an axis-aligned box into a material bucket for static city terrain and roads.
@@ -497,9 +561,10 @@ fn push_static_box(
 pub(crate) fn build_asset_mesh_library(city: &CityWorld) -> AssetMeshLibrary {
     let mut verts: Vec<QuantizedVertex3D> = Vec::with_capacity(340_000);
     let mut inds: Vec<u32> = Vec::with_capacity(680_000);
+    let mut skin_vertices: Vec<QuantizedSkinVertex3D> = Vec::with_capacity(340_000);
     let extra_base_idx: u32 = ENTITY_MAT_INDEX + 1;
     let mut extra_materials: Vec<GpuMaterialData3D> = Vec::with_capacity(64);
-    let p_box: MeshPrototype = pack_unit_box(&mut verts, &mut inds);
+    let p_box: MeshPrototype = pack_unit_box(&mut verts, &mut inds, &mut skin_vertices);
     let mut prototypes: Vec<MeshPrototype> = Vec::with_capacity(28);
     prototypes.push(p_box);
     for &(_name, glb_bytes) in &ALL_BLENDER_GLBS {
@@ -507,6 +572,7 @@ pub(crate) fn build_asset_mesh_library(city: &CityWorld) -> AssetMeshLibrary {
             glb_bytes,
             &mut verts,
             &mut inds,
+            &mut skin_vertices,
             &mut extra_materials,
             extra_base_idx,
         );
@@ -537,6 +603,10 @@ pub(crate) fn build_asset_mesh_library(city: &CityWorld) -> AssetMeshLibrary {
             let index_start: u32 = inds.len() as u32;
             let count: u32 = bi.len() as u32;
             verts.extend_from_slice(&bv);
+            skin_vertices.resize(
+                skin_vertices.len() + bv.len(),
+                QuantizedSkinVertex3D::default(),
+            );
             inds.extend_from_slice(&bi);
             static_triangles += bi.len() / 3;
             static_slices.push(PackedSubMesh::new(
@@ -551,6 +621,7 @@ pub(crate) fn build_asset_mesh_library(city: &CityWorld) -> AssetMeshLibrary {
     let mut buf: GpuPbrMeshBuffer = GpuPbrMeshBuffer::default();
     buf.set_revision(1);
     buf.set_vertices(verts);
+    buf.set_skin_vertices(skin_vertices);
     buf.set_indices(inds);
     buf.set_mesh_bounds_min(vec![[static_bmin[0], static_bmin[1], static_bmin[2], 0.0]]);
     buf.set_mesh_bounds_extent(vec![[static_bext[0], static_bext[1], static_bext[2], 0.0]]);
