@@ -1,5 +1,24 @@
 use super::*;
 
+/// Composite instancing batch key grouping identical mesh slices, materials, and PSO variants.
+#[derive(Clone, Copy, CustomDebug, Eq, Getter, Hash, New, PartialEq)]
+pub(crate) struct InstanceBatchKey {
+    #[get(type(copy))]
+    pub(crate) base_vertex: u32,
+    #[get(type(copy))]
+    pub(crate) index_start: u32,
+    #[get(type(copy))]
+    pub(crate) index_count: u32,
+    #[get(type(copy))]
+    pub(crate) material_index: u32,
+    #[get(type(copy))]
+    pub(crate) pso_variant: u8,
+    #[get(type(copy))]
+    pub(crate) lod_level: u8,
+    #[get(type(copy))]
+    pub(crate) translucent: bool,
+}
+
 /// Mutable render destinations shared by all character draw submissions in one frame.
 #[derive(New)]
 pub(crate) struct CharacterFrameBuffers<'a> {
@@ -30,6 +49,8 @@ pub struct CityRenderParams {
     #[get(type(copy))]
     pub(crate) camera: CameraParams,
     #[get(type(copy))]
+    pub(crate) camera_roll: f32,
+    #[get(type(copy))]
     pub(crate) time_of_day: f32,
     #[get(type(copy))]
     pub(crate) weather: WeatherKind,
@@ -49,6 +70,14 @@ pub struct CityRenderParams {
     pub(crate) draw_player_body: bool,
     #[get(type(copy))]
     pub(crate) active_mission: Option<ActiveMission>,
+    #[get(type(copy))]
+    pub(crate) custom_waypoint: Option<[f32; 2]>,
+    #[get(type(copy))]
+    pub(crate) quality: GraphicsQuality,
+    #[get(type(copy))]
+    pub(crate) tonemap: TonemapMode,
+    #[get(type(copy))]
+    pub(crate) photo_filter: PhotoFilter,
 }
 
 /// Telemetry returned after submitting a hardware Metal PBR pass.
@@ -64,7 +93,7 @@ pub struct RenderStats {
     pub(crate) local_lights: usize,
 }
 
-/// Zero-copy Metal PBR hardware renderer for Vice Coast.
+/// Zero-copy hardware PBR renderer with chunked frustum culling and GPU instancing for Vice Coast.
 #[derive(Clone, CustomDebug, Data)]
 pub struct GpuCityRenderer {
     pub(crate) assets: AssetMeshLibrary,
@@ -76,6 +105,10 @@ pub struct GpuCityRenderer {
     pub(crate) last_view_proj: [f32; 16],
     /// Reusable per-frame solid-color material deduplication cache.
     pub(crate) color_cache: HashMap<(u8, u8, u8, u8), u32>,
+    /// Reusable per-frame GPU instancing bucket table eliminating draw-call explosion and heap churn.
+    pub(crate) inst_buckets: HashMap<InstanceBatchKey, Vec<GpuPbrInstance3D>>,
+    /// Reusable sorted batch-key scratch buffer.
+    pub(crate) inst_key_order: Vec<InstanceBatchKey>,
     /// Cached nearest local lights reused across frames.
     pub(crate) cached_lights: Vec<GpuPackedLocalLight>,
     /// Camera eye position at the last local light cache refresh.
@@ -90,6 +123,12 @@ pub struct GpuCityRenderer {
     /// Remaining frames until the next periodic local light refresh.
     #[get(type(copy))]
     pub(crate) light_refresh_cd: u8,
+    /// Monotonic GPU materials revision stamp for steady-state upload skipping.
+    #[get(type(copy))]
+    pub(crate) materials_revision: u64,
+    /// Monotonic GPU lights revision stamp for steady-state upload skipping.
+    #[get(type(copy))]
+    pub(crate) lights_revision: u64,
 }
 
 /// Read-only bundle of world subsystems passed to [`GpuCityRenderer::submit`].
@@ -107,4 +146,6 @@ pub struct RenderWorldView<'a> {
     pub(crate) vfx: &'a VfxSystem,
     #[get(type(copy))]
     pub(crate) street_props: &'a [StreetProp],
+    #[get(type(copy))]
+    pub(crate) pickups: &'a [WorldPickup],
 }

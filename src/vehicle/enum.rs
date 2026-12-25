@@ -17,6 +17,10 @@ pub enum VehicleKind {
     Helicopter,
     /// High-speed Atlantic ocean motorboat.
     Speedboat,
+    /// Nimble 2-wheel sport motorcycle with deep cornering lean and launch wheelies.
+    Bike,
+    /// Armored 6-wheel heavy hauler truck with high structural durability.
+    Truck,
 }
 
 /// Behavioral ownership role of a spawned vehicle.

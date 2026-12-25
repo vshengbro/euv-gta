@@ -1,5 +1,6 @@
 use super::*;
 
+/// Inherent implementation of [`MissionManager`].
 impl MissionManager {
     /// Launches the next rotating Vice Coast mission and returns its active descriptor.
     ///
@@ -14,7 +15,7 @@ impl MissionManager {
         mission
     }
 
-    /// Advances the active mission timer and evaluates checkpoint, escape, heist, taxi, vigilante, or stunt completion.
+    /// Advances the active mission timer and evaluates checkpoint, escape, heist, taxi, vigilante, rampage, or stunt completion.
     ///
     /// # Arguments
     ///
@@ -22,7 +23,7 @@ impl MissionManager {
     /// - `[f32; 3]` - Current player position.
     /// - `u8` - Current Wanted stars.
     /// - `bool` - Whether a stunt jump was completed on this frame.
-    /// - `usize` - Remaining living bounty targets.
+    /// - `usize` - Remaining living bounty or rampage targets.
     ///
     /// # Returns
     ///
@@ -62,9 +63,9 @@ impl MissionManager {
                         finished = true;
                     } else {
                         let race_pts: [[f32; 3]; 4] = [
-                            [144.0, 0.2, 0.0],
-                            [144.0, 0.2, -144.0],
-                            [-72.0, 0.2, -144.0],
+                            [192.0, 0.2, 0.0],
+                            [192.0, 0.2, -192.0],
+                            [-96.0, 0.2, -192.0],
                             [0.0, 0.2, 0.0],
                         ];
                         let next_pt: [f32; 3] = race_pts[(done as usize) % race_pts.len()];
@@ -100,7 +101,10 @@ impl MissionManager {
                     finished = true;
                 }
             }
-            MissionKind::BountyTakedown | MissionKind::Vigilante => {
+            MissionKind::BountyTakedown | MissionKind::Vigilante | MissionKind::Rampage => {
+                let total: u32 = mission.get_checkpoints_total();
+                let done: u32 = total.saturating_sub(alive_bounties as u32);
+                mission.set_checkpoints_done(done);
                 if alive_bounties == 0 {
                     finished = true;
                 }

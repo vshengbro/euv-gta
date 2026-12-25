@@ -44,7 +44,16 @@ fn asset_mesh_library_packs_all_27_blender_glbs_with_pbr_materials() {
     }
     let city: CityWorld = CityWorld::generate();
     let lib: AssetMeshLibrary = AssetMeshLibrary::build(&city);
-    assert_eq!(lib.get_prototypes().len(), 28);
+    assert_eq!(lib.get_prototypes().len(), 33);
+    assert!(lib.prototype(MeshAssetId::SportBike).get_triangle_count() > 20);
+    assert!(lib.prototype(MeshAssetId::HeavyTruck).get_triangle_count() > 20);
+    assert!(
+        lib.prototype(MeshAssetId::TrafficLight)
+            .get_triangle_count()
+            > 10
+    );
+    assert!(lib.prototype(MeshAssetId::FuelBarrel).get_triangle_count() > 10);
+    assert!(lib.prototype(MeshAssetId::PickupCrate).get_triangle_count() > 10);
     assert!(lib.get_extra_materials().len() >= 35);
     assert!(lib.get_static_triangles() > 500);
     assert!(

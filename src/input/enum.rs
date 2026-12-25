@@ -7,4 +7,6 @@ pub enum CameraMode {
     FirstPerson,
     /// Low-slung racing hood camera for high-speed driving.
     HoodCam,
+    /// Sweeping low-angle dramatic cinematic action camera.
+    Cinematic,
 }

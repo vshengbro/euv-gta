@@ -1,5 +1,6 @@
 use super::*;
 
+/// Inherent implementation of [`VfxSystem`].
 impl VfxSystem {
     /// Advances the internal deterministic PRNG and returns a value in `[-1.0, 1.0]`.
     ///
@@ -204,6 +205,60 @@ impl VfxSystem {
         }
     }
 
+    /// Spawns a cool white-cyan pressurized water spray fountain burst from a broken fire hydrant.
+    ///
+    /// # Arguments
+    ///
+    /// - `[f32; 3]` - Hydrant base world position.
+    pub fn spawn_hydrant_geyser(&mut self, pos: [f32; 3]) {
+        for i in 0..14_usize {
+            let rx: f32 = self.next_rand() * 1.8;
+            let ry: f32 = 8.5 + self.next_rand().abs() * 6.5;
+            let rz: f32 = self.next_rand() * 1.8;
+            let color: [f32; 3] = if i % 2 == 0 {
+                [0.90, 0.97, 1.0]
+            } else {
+                [0.36, 0.86, 1.0]
+            };
+            self.push_particle(Particle::new(
+                [pos[0], pos[1] + 0.55, pos[2]],
+                [rx, ry, rz],
+                0.0,
+                0.72 + (i % 4) as f32 * 0.14,
+                0.30 + (i % 3) as f32 * 0.10,
+                color,
+                ParticleKind::WaterSpray,
+            ));
+        }
+    }
+
+    /// Spawns a rising dark smoke plume above burning wrecks or detonated fuel barrels.
+    ///
+    /// # Arguments
+    ///
+    /// - `[f32; 3]` - Smoke emitter world position.
+    pub fn spawn_smoke_plume(&mut self, pos: [f32; 3]) {
+        for i in 0..8_usize {
+            let rx: f32 = self.next_rand() * 1.3;
+            let ry: f32 = 2.4 + self.next_rand().abs() * 2.8;
+            let rz: f32 = self.next_rand() * 1.3;
+            let color: [f32; 3] = if i % 2 == 0 {
+                [0.18, 0.19, 0.22]
+            } else {
+                [0.32, 0.33, 0.37]
+            };
+            self.push_particle(Particle::new(
+                [pos[0], pos[1] + 0.9, pos[2]],
+                [rx, ry, rz],
+                0.0,
+                0.95 + (i % 4) as f32 * 0.18,
+                0.68 + (i % 3) as f32 * 0.20,
+                color,
+                ParticleKind::TireSmoke,
+            ));
+        }
+    }
+
     /// Advances all particles and decays dynamic flash timers.
     ///
     /// # Arguments
@@ -226,6 +281,10 @@ impl VfxSystem {
             pos[2] += vel[2] * dt;
             if p.get_kind() == ParticleKind::Spark {
                 vel[1] -= 16.0 * dt;
+            } else if p.get_kind() == ParticleKind::WaterSpray {
+                vel[1] -= 18.0 * dt;
+                vel[0] *= (1.0 - dt * 0.8).max(0.0);
+                vel[2] *= (1.0 - dt * 0.8).max(0.0);
             } else {
                 vel[0] *= (1.0 - dt * 1.8).max(0.0);
                 vel[2] *= (1.0 - dt * 1.8).max(0.0);

@@ -1,5 +1,6 @@
 use super::*;
 
+/// Inherent implementation of [`MixerState`].
 impl MixerState {
     /// Creates a new unmuted mixer state with an empty voice pool.
     ///
@@ -10,6 +11,9 @@ impl MixerState {
         Self {
             voices: Vec::with_capacity(32),
             muted: false,
+            master_volume: 1.0,
+            sfx_volume: 1.0,
+            radio_volume: 0.85,
             seed: MIXER_INIT_SEED,
         }
     }
@@ -37,6 +41,15 @@ impl MixerState {
         if self.get_muted() {
             return;
         }
+        let master: f32 = self.get_master_volume().clamp(0.0, 1.0);
+        let channel_gain: f32 = if matches!(event, SoundEvent::SynthwaveNote) {
+            master * self.get_radio_volume().clamp(0.0, 1.0)
+        } else {
+            master * self.get_sfx_volume().clamp(0.0, 1.0)
+        };
+        if channel_gain <= 0.005 {
+            return;
+        }
         if self.get_voices().len() > MIXER_VOICE_LIMIT {
             let _: Voice = self.get_mut_voices().remove(0);
         }
@@ -50,7 +63,7 @@ impl MixerState {
                     0.0,
                     0.14,
                     220.0 * jitter,
-                    0.46,
+                    0.46 * channel_gain,
                     rseed,
                 ));
             }
@@ -61,7 +74,7 @@ impl MixerState {
                     0.0,
                     0.26,
                     110.0 * jitter,
-                    0.62,
+                    0.62 * channel_gain,
                     rseed,
                 ));
             }
@@ -72,7 +85,7 @@ impl MixerState {
                     0.0,
                     0.85,
                     58.0,
-                    0.72,
+                    0.72 * channel_gain,
                     rseed,
                 ));
             }
@@ -83,7 +96,7 @@ impl MixerState {
                     0.0,
                     0.22,
                     140.0 * jitter,
-                    0.50,
+                    0.50 * channel_gain,
                     rseed,
                 ));
             }
@@ -94,7 +107,7 @@ impl MixerState {
                     0.0,
                     0.28,
                     415.0,
-                    0.28,
+                    0.28 * channel_gain,
                     rseed,
                 ));
                 self.get_mut_voices().push(Voice::new(
@@ -103,7 +116,7 @@ impl MixerState {
                     0.0,
                     0.28,
                     523.0,
-                    0.22,
+                    0.22 * channel_gain,
                     rseed,
                 ));
             }
@@ -114,7 +127,7 @@ impl MixerState {
                     0.0,
                     0.18,
                     920.0 * jitter,
-                    0.16,
+                    0.16 * channel_gain,
                     rseed,
                 ));
             }
@@ -125,7 +138,7 @@ impl MixerState {
                     0.0,
                     0.28,
                     280.0 * jitter,
-                    0.34,
+                    0.34 * channel_gain,
                     rseed,
                 ));
             }
@@ -136,7 +149,7 @@ impl MixerState {
                     0.0,
                     0.55,
                     680.0,
-                    0.18,
+                    0.18 * channel_gain,
                     rseed,
                 ));
             }
@@ -147,7 +160,7 @@ impl MixerState {
                     0.0,
                     0.35,
                     880.0,
-                    0.24,
+                    0.24 * channel_gain,
                     rseed,
                 ));
                 self.get_mut_voices().push(Voice::new(
@@ -156,7 +169,7 @@ impl MixerState {
                     0.0,
                     0.45,
                     1318.5,
-                    0.22,
+                    0.22 * channel_gain,
                     rseed,
                 ));
             }
@@ -168,7 +181,7 @@ impl MixerState {
                     0.0,
                     1.6,
                     SYNTHWAVE_NOTES[idx],
-                    0.10,
+                    0.10 * channel_gain,
                     rseed,
                 ));
             }
@@ -257,6 +270,7 @@ impl MixerState {
     }
 }
 
+/// Inherent implementation of [`AudioEngine`].
 impl AudioEngine {
     /// Initializes the real-time CoreAudio synthesizer or a silent headless engine.
     ///
@@ -307,6 +321,26 @@ impl AudioEngine {
         }
     }
 
+    /// Applies persisted master, SFX, radio volume sliders and mute state to the audio mixer.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Master gain scalar in `[0.0, 1.0]`.
+    /// - `f32` - Sound effects gain scalar in `[0.0, 1.0]`.
+    /// - `f32` - Radio music gain scalar in `[0.0, 1.0]`.
+    /// - `bool` - Whether all audio output is muted.
+    pub fn apply_settings(&self, master: f32, sfx: f32, radio: f32, muted: bool) {
+        if let Ok(mut guard) = self.get_mixer().lock() {
+            guard.set_master_volume(master.clamp(0.0, 1.0));
+            guard.set_sfx_volume(sfx.clamp(0.0, 1.0));
+            guard.set_radio_volume(radio.clamp(0.0, 1.0));
+            guard.set_muted(muted);
+            if muted {
+                guard.get_mut_voices().clear();
+            }
+        }
+    }
+
     /// Toggles global audio mute state and returns the updated mute status.
     ///
     /// # Returns
@@ -327,6 +361,7 @@ impl AudioEngine {
 }
 
 #[cfg(target_os = "macos")]
+/// Implements [`Drop`] for [`MacAudioQueue`].
 impl Drop for MacAudioQueue {
     /// Stops and disposes the native CoreAudio queue and releases mixer context.
     fn drop(&mut self) {
@@ -341,6 +376,7 @@ impl Drop for MacAudioQueue {
 }
 
 #[cfg(target_os = "macos")]
+/// Inherent implementation of [`MacAudioQueue`].
 impl MacAudioQueue {
     /// Starts a macOS CoreAudio linear PCM output queue.
     ///

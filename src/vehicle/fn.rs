@@ -1,6 +1,6 @@
 use super::*;
 
-/// Constructs the initial 2048m Vice Coast fleet including hero supercars, helicopters, speedboats, traffic, and police.
+/// Constructs the initial 3072m Vice Coast fleet including hero supercars, sportbikes, heavy trucks, helicopters, speedboats, traffic, and police.
 ///
 /// # Arguments
 ///
@@ -10,9 +10,9 @@ use super::*;
 ///
 /// - `VehicleSystem` - Populated fleet.
 pub(crate) fn build_initial_fleet(city: &CityWorld) -> VehicleSystem {
-    let mut vehicles: Vec<Vehicle> = Vec::with_capacity(68);
+    let mut vehicles: Vec<Vehicle> = Vec::with_capacity(112);
     let mut next_id: u32 = 1;
-    let hero_spawns: [(VehicleKind, VehicleRole, [f32; 3], f32); 14] = [
+    let hero_spawns: [(VehicleKind, VehicleRole, [f32; 3], f32); 18] = [
         (
             VehicleKind::Lambo,
             VehicleRole::PlayerSpawn,
@@ -23,6 +23,18 @@ pub(crate) fn build_initial_fleet(city: &CityWorld) -> VehicleSystem {
             VehicleKind::Mustang,
             VehicleRole::PlayerSpawn,
             [-4.5, 0.1, 8.0],
+            0.0,
+        ),
+        (
+            VehicleKind::Bike,
+            VehicleRole::PlayerSpawn,
+            [8.5, 0.1, 14.0],
+            0.0,
+        ),
+        (
+            VehicleKind::Truck,
+            VehicleRole::PlayerSpawn,
+            [-12.0, 0.1, -14.0],
             0.0,
         ),
         (
@@ -54,6 +66,18 @@ pub(crate) fn build_initial_fleet(city: &CityWorld) -> VehicleSystem {
             VehicleRole::Parked,
             [384.0, 0.1, -80.0],
             0.0,
+        ),
+        (
+            VehicleKind::Bike,
+            VehicleRole::Parked,
+            [376.0, 0.1, -18.0],
+            0.0,
+        ),
+        (
+            VehicleKind::Truck,
+            VehicleRole::Parked,
+            [466.0, 0.1, 560.0],
+            FRAC_PI_2,
         ),
         (
             VehicleKind::Suv,
@@ -103,11 +127,13 @@ pub(crate) fn build_initial_fleet(city: &CityWorld) -> VehicleSystem {
         next_id += 1;
     }
     let lanes_len: usize = city.get_road_lanes().len().max(1);
-    let traffic_kinds: [VehicleKind; 6] = [
+    let traffic_kinds: [VehicleKind; 8] = [
         VehicleKind::Sedan,
         VehicleKind::Coupe,
         VehicleKind::Suv,
         VehicleKind::Mustang,
+        VehicleKind::Bike,
+        VehicleKind::Truck,
         VehicleKind::Police,
         VehicleKind::Lambo,
     ];
@@ -133,18 +159,92 @@ pub(crate) fn build_initial_fleet(city: &CityWorld) -> VehicleSystem {
                 if lane.get_dir() > 0.0 { 0.0 } else { PI },
             )
         };
+        let gy: f32 = city.ground_height_at(x, z) + 0.04;
         let kind: VehicleKind = traffic_kinds[i % traffic_kinds.len()];
         vehicles.push(Vehicle::create(
             next_id,
             kind,
             VehicleRole::Traffic,
-            [x, 0.05, z],
+            [x, gy, z],
             yaw,
             lane_idx,
         ));
         next_id += 1;
     }
     VehicleSystem { vehicles, next_id }
+}
+
+/// Evaluates red-light stopping and anti-pileup following flags for every autonomous traffic vehicle.
+///
+/// # Arguments
+///
+/// - `&[Vehicle]` - Current snapshot of all vehicles in the world.
+/// - `&CityWorld` - City road grid and traffic signal timing source.
+/// - `f32` - Simulation clock in seconds.
+///
+/// # Returns
+///
+/// - `Vec<bool>` - Per-vehicle flag (`true` when the traffic vehicle should smoothly brake to a stop).
+pub(crate) fn compute_traffic_stop_flags(
+    vehicles: &[Vehicle],
+    city: &CityWorld,
+    sim_time: f32,
+) -> Vec<bool> {
+    let n: usize = vehicles.len();
+    let mut stop_flags: Vec<bool> = vec![false; n];
+    let lanes: &[RoadLane] = city.get_road_lanes().as_slice();
+    let road_coords: &[f32] = city.get_road_coords().as_slice();
+    for i in 0..n {
+        let v: &Vehicle = &vehicles[i];
+        if v.get_destroyed() || v.get_role() != VehicleRole::Traffic || !v.get_kind().has_wheels() {
+            continue;
+        }
+        let vp: [f32; 3] = v.get_pos();
+        let fx: f32 = v.get_yaw().sin();
+        let fz: f32 = v.get_yaw().cos();
+        let rx: f32 = v.get_yaw().cos();
+        let rz: f32 = -v.get_yaw().sin();
+        let mut should_stop: bool = false;
+        if !lanes.is_empty() {
+            let lane: RoadLane = lanes[v.get_lane_index() % lanes.len()];
+            let is_green: bool = CityWorld::is_green_for_axis(sim_time, lane.get_axis_x());
+            if !is_green {
+                let travel_coord: f32 = if lane.get_axis_x() { vp[0] } else { vp[2] };
+                let dir: f32 = lane.get_dir();
+                for &cross in road_coords {
+                    let ahead: f32 = (cross - travel_coord) * dir;
+                    if (9.5..=17.5).contains(&ahead) {
+                        should_stop = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if !should_stop {
+            for (j, other) in vehicles.iter().enumerate() {
+                if i == j || other.get_kind() == VehicleKind::Helicopter {
+                    continue;
+                }
+                let op: [f32; 3] = other.get_pos();
+                if (op[1] - vp[1]).abs() > 2.4 {
+                    continue;
+                }
+                let dx: f32 = op[0] - vp[0];
+                let dz: f32 = op[2] - vp[2];
+                if dx * dx + dz * dz > TRAFFIC_FOLLOW_DIST * TRAFFIC_FOLLOW_DIST {
+                    continue;
+                }
+                let fwd_d: f32 = dx * fx + dz * fz;
+                let lat_d: f32 = (dx * rx + dz * rz).abs();
+                if (0.5..=TRAFFIC_FOLLOW_DIST).contains(&fwd_d) && lat_d < 2.6 {
+                    should_stop = true;
+                    break;
+                }
+            }
+        }
+        stop_flags[i] = should_stop;
+    }
+    stop_flags
 }
 
 /// Normalizes an angle in radians into `[-PI, PI]`.
@@ -224,10 +324,12 @@ fn sat_obb_pair_2d(
 ///
 /// - `&mut [Vehicle]` - Mutable vehicle slice.
 /// - `Option<usize>` - Active player vehicle index.
+/// - `bool` - Whether the player's occupied vehicle is indestructible.
 /// - `&mut VehicleStepEvents` - Event accumulator for crash/explosion notifications.
 pub(crate) fn resolve_vehicle_pair_collisions(
     vehicles: &mut [Vehicle],
     active_idx: Option<usize>,
+    player_indestructible: bool,
     events: &mut VehicleStepEvents,
 ) {
     let n: usize = vehicles.len();
@@ -273,25 +375,33 @@ pub(crate) fn resolve_vehicle_pair_collisions(
                 let impact: f32 = -vel_along;
                 if impact > 9.0 {
                     let dmg: f32 = (impact - 8.0) * 1.4;
-                    let hi: f32 = (vehicles[i].get_health() - dmg * 0.65).max(0.0);
-                    let hj: f32 = (vehicles[j].get_health() - dmg).max(0.0);
-                    vehicles[i].set_health(hi);
-                    vehicles[j].set_health(hj);
-                    if hi < vehicles[i].get_max_health() * 0.25 && !vehicles[i].get_destroyed() {
-                        vehicles[i].set_on_fire(true);
+                    let i_immune: bool = player_indestructible && active_idx == Some(i);
+                    let j_immune: bool = player_indestructible && active_idx == Some(j);
+                    if !i_immune {
+                        let hi: f32 = (vehicles[i].get_health() - dmg * 0.65).max(0.0);
+                        vehicles[i].set_health(hi);
+                        if hi < vehicles[i].get_max_health() * 0.25 && !vehicles[i].get_destroyed()
+                        {
+                            vehicles[i].set_on_fire(true);
+                        }
+                        if hi <= 0.0 && !vehicles[i].get_destroyed() {
+                            vehicles[i].set_destroyed(true);
+                            vehicles[i].set_on_fire(false);
+                            events.set_exploded(true);
+                        }
                     }
-                    if hj < vehicles[j].get_max_health() * 0.25 && !vehicles[j].get_destroyed() {
-                        vehicles[j].set_on_fire(true);
-                    }
-                    if hi <= 0.0 && !vehicles[i].get_destroyed() {
-                        vehicles[i].set_destroyed(true);
-                        vehicles[i].set_on_fire(false);
-                        events.set_exploded(true);
-                    }
-                    if hj <= 0.0 && !vehicles[j].get_destroyed() {
-                        vehicles[j].set_destroyed(true);
-                        vehicles[j].set_on_fire(false);
-                        events.set_exploded(true);
+                    if !j_immune {
+                        let hj: f32 = (vehicles[j].get_health() - dmg).max(0.0);
+                        vehicles[j].set_health(hj);
+                        if hj < vehicles[j].get_max_health() * 0.25 && !vehicles[j].get_destroyed()
+                        {
+                            vehicles[j].set_on_fire(true);
+                        }
+                        if hj <= 0.0 && !vehicles[j].get_destroyed() {
+                            vehicles[j].set_destroyed(true);
+                            vehicles[j].set_on_fire(false);
+                            events.set_exploded(true);
+                        }
                     }
                     if active_idx == Some(i) || active_idx == Some(j) {
                         events.set_crashed(true);
@@ -305,7 +415,7 @@ pub(crate) fn resolve_vehicle_pair_collisions(
     }
 }
 
-/// Steps helicopter 3D flight physics (player flight or 4-star police aerial pursuit orbit).
+/// Steps helicopter 3D flight physics (player flight or 4-5 star police aerial pursuit orbit).
 ///
 /// # Arguments
 ///
@@ -366,7 +476,8 @@ fn step_helicopter(
     } else if v.get_role() == VehicleRole::PolicePursuit && wanted_stars >= 4 {
         v.set_siren_on(true);
         v.set_rotor_angle(v.get_rotor_angle() + dt * 30.0);
-        let orbit_ang: f32 = v.get_siren_phase() * 0.25;
+        let phase_offset: f32 = (v.get_id() % 2) as f32 * PI;
+        let orbit_ang: f32 = v.get_siren_phase() * 0.25 + phase_offset;
         let target_x: f32 = player_pos[0] + orbit_ang.cos() * 32.0;
         let target_z: f32 = player_pos[2] + orbit_ang.sin() * 32.0;
         let target_y: f32 = (player_pos[1] + 38.0).clamp(38.0, 95.0);
@@ -457,17 +568,17 @@ fn step_speedboat(v: &mut Vehicle, dt: f32, is_player: bool, input: DriveInput) 
     v.set_vel(vel);
 }
 
-/// Advances a single vehicle by `dt` seconds with GTA5 brake/reverse, animated wheel spin/steer, and fire damage.
+/// Advances a single vehicle by `dt` seconds with GTA5 brake/reverse, sportbike lean/wheelie, traffic signals, and damage.
 ///
 /// # Arguments
 ///
 /// - `&mut Vehicle` - Vehicle to update.
 /// - `f32` - Delta time in seconds.
 /// - `&CityWorld` - City collision and terrain source.
-/// - `bool` - Whether the player is driving this vehicle.
+/// - `VehicleStepConfig` - Step configuration with gravity scale, sim time, and cheat flags.
+/// - `(bool, bool)` - `(is_player, traffic_stop)` control flags.
 /// - `DriveInput` - Player driving input.
 /// - `[f32; 3]` - Player world position for police AI.
-/// - `u8` - Current Wanted stars.
 ///
 /// # Returns
 ///
@@ -476,11 +587,20 @@ pub(crate) fn step_vehicle_physics(
     v: &mut Vehicle,
     dt: f32,
     city: &CityWorld,
-    is_player: bool,
+    cfg: VehicleStepConfig,
+    flags: (bool, bool),
     input: DriveInput,
     player_pos: [f32; 3],
-    wanted_stars: u8,
 ) -> VehicleStepEvents {
+    let (is_player, traffic_stop): (bool, bool) = flags;
+    let wanted_stars: u8 = cfg.get_wanted_stars();
+    let grav_scale: f32 = if cfg.get_gravity_scale() > 0.01 {
+        cfg.get_gravity_scale().clamp(0.15, 2.5)
+    } else {
+        1.0
+    };
+    let grav: f32 = GRAVITY_ACCEL * grav_scale;
+    let indestructible: bool = is_player && cfg.get_player_indestructible();
     let mut events: VehicleStepEvents = VehicleStepEvents::default();
     v.set_siren_phase(v.get_siren_phase() + dt * 6.5);
     if v.get_destroyed() {
@@ -490,7 +610,7 @@ pub(crate) fn step_vehicle_physics(
         vel[2] *= (1.0 - dt * 3.0).max(0.0);
         let g: f32 = city.ground_height_at(pos[0], pos[2]);
         if pos[1] > g {
-            vel[1] -= GRAVITY_ACCEL * dt;
+            vel[1] -= grav * dt;
             pos[1] = (pos[1] + vel[1] * dt).max(g);
         } else {
             vel[1] = 0.0;
@@ -502,14 +622,18 @@ pub(crate) fn step_vehicle_physics(
         return events;
     }
     if v.get_on_fire() {
-        let nh: f32 = (v.get_health() - dt * 11.0).max(0.0);
-        v.set_health(nh);
-        if nh <= 0.0 {
-            v.set_destroyed(true);
+        if indestructible {
             v.set_on_fire(false);
-            v.set_vel([0.0, 6.0, 0.0]);
-            events.set_exploded(true);
-            return events;
+        } else {
+            let nh: f32 = (v.get_health() - dt * 11.0).max(0.0);
+            v.set_health(nh);
+            if nh <= 0.0 {
+                v.set_destroyed(true);
+                v.set_on_fire(false);
+                v.set_vel([0.0, 6.0, 0.0]);
+                events.set_exploded(true);
+                return events;
+            }
         }
     }
     if v.get_kind() == VehicleKind::Helicopter {
@@ -571,7 +695,12 @@ pub(crate) fn step_vehicle_physics(
             };
             let diff: f32 = wrap_angle((tx - p[0]).atan2(tz - p[2]) - v.get_yaw());
             steer = (-diff * 1.8).clamp(-0.7, 0.7);
-            throttle = if v.get_speed() < 15.0 { 0.48 } else { 0.0 };
+            if traffic_stop {
+                throttle = if v.get_speed() > 0.9 { -0.85 } else { 0.0 };
+                handbrake = v.get_speed() <= 0.9;
+            } else {
+                throttle = if v.get_speed() < 15.0 { 0.48 } else { 0.0 };
+            }
             if lane.get_axis_x() && (p[0] > lane.get_max_span() || p[0] < lane.get_min_span()) {
                 let wrap_x: f32 = if lane.get_dir() > 0.0 {
                     lane.get_min_span() + 4.0
@@ -611,10 +740,13 @@ pub(crate) fn step_vehicle_physics(
         let next_spin: f32 = (v.get_wheel_spin() + (fwd_speed / w_rad) * dt).rem_euclid(TAU);
         v.set_wheel_spin(next_spin);
     }
+    let is_bike: bool = v.get_kind().is_motorcycle();
     let mut is_braking: bool = false;
+    let mut bike_wheelie_pitch: f32 = 0.0;
     if grounded {
         let boost_mul: f32 = if nitro_on { 1.44 } else { 1.0 };
-        let steer_scale: f32 = if handbrake { 2.75 } else { 2.25 };
+        let base_steer: f32 = if is_bike { 2.70 } else { 2.25 };
+        let steer_scale: f32 = if handbrake { 2.75 } else { base_steer };
         let steer_dir: f32 = if fwd_speed >= -0.4 { 1.0 } else { -1.0 };
         let turn_eff: f32 = (fwd_speed.abs() / 3.2).clamp(0.0, 1.0);
         let new_yaw: f32 = v.get_yaw() - steer * steer_scale * turn_eff * steer_dir * dt;
@@ -646,7 +778,13 @@ pub(crate) fn step_vehicle_physics(
         }
         let max_s: f32 = v.get_kind().top_speed() * boost_mul;
         next_fwd = next_fwd.clamp(-16.0, max_s);
-        let grip: f32 = if handbrake { 2.2 } else { 9.8 };
+        let grip: f32 = if handbrake {
+            2.2
+        } else if is_bike {
+            12.5
+        } else {
+            9.8
+        };
         let next_lat: f32 = lat_speed * (1.0 - (dt * grip).min(1.0));
         vel[0] = nfx * next_fwd + nrx * next_lat;
         vel[2] = nfz * next_fwd + nrz * next_lat;
@@ -658,7 +796,20 @@ pub(crate) fn step_vehicle_physics(
         if is_drifting {
             events.set_drifting_active(true);
         }
-        v.set_roll((-steer * turn_eff * 0.085).clamp(-0.15, 0.15));
+        let target_roll: f32 = if is_bike {
+            (-steer * turn_eff * 0.46).clamp(-0.46, 0.46)
+        } else {
+            (-steer * turn_eff * 0.085).clamp(-0.15, 0.15)
+        };
+        let cur_roll: f32 = v.get_roll();
+        v.set_roll(cur_roll + (target_roll - cur_roll) * (dt * 10.0).min(1.0));
+        if is_bike && is_player && throttle > 0.7 {
+            if nitro_on {
+                bike_wheelie_pitch = -0.32;
+            } else if next_fwd > 2.0 && next_fwd < 24.0 {
+                bike_wheelie_pitch = -0.22;
+            }
+        }
         let road_vib: f32 =
             (v.get_wheel_spin() * 2.0).sin() * 0.012 * (next_fwd.abs() / 30.0).min(1.0);
         v.set_suspension_offset(road_vib);
@@ -666,7 +817,7 @@ pub(crate) fn step_vehicle_physics(
         v.set_drifting(false);
         v.set_braking(false);
         v.set_suspension_offset(-0.06);
-        vel[1] -= GRAVITY_ACCEL * dt;
+        vel[1] -= grav * dt;
     }
     let old_x: f32 = pos[0];
     let old_z: f32 = pos[2];
@@ -692,7 +843,9 @@ pub(crate) fn step_vehicle_physics(
         vel[1] = 0.0;
         v.set_air_time(0.0);
         v.set_launch_pos(pos);
-        v.set_pitch((slope_dy * 3.0).clamp(-0.22, 0.28));
+        let target_pitch: f32 = (slope_dy * 3.0 + bike_wheelie_pitch).clamp(-0.36, 0.28);
+        let cur_pitch: f32 = v.get_pitch();
+        v.set_pitch(cur_pitch + (target_pitch - cur_pitch) * (dt * 9.0).min(1.0));
     } else {
         v.set_air_time(v.get_air_time() + dt);
         v.set_pitch((-vel[1] * 0.025).clamp(-0.35, 0.35));
@@ -719,16 +872,18 @@ pub(crate) fn step_vehicle_physics(
         if impact > 14.0 && is_player {
             events.set_crashed(true);
             events.set_collision_impact(impact);
-            let dmg: f32 = (impact - 12.0) * 1.1;
-            let nh: f32 = (v.get_health() - dmg).max(0.0);
-            v.set_health(nh);
-            if nh < v.get_max_health() * 0.25 {
-                v.set_on_fire(true);
-            }
-            if nh <= 0.0 {
-                v.set_destroyed(true);
-                v.set_on_fire(false);
-                events.set_exploded(true);
+            if !indestructible {
+                let dmg: f32 = (impact - 12.0) * 1.1;
+                let nh: f32 = (v.get_health() - dmg).max(0.0);
+                v.set_health(nh);
+                if nh < v.get_max_health() * 0.25 {
+                    v.set_on_fire(true);
+                }
+                if nh <= 0.0 {
+                    v.set_destroyed(true);
+                    v.set_on_fire(false);
+                    events.set_exploded(true);
+                }
             }
         }
         if (pos[0] - old_x).abs() < 1e-4 && (pos[2] - old_z).abs() < 1e-4 && !is_player {

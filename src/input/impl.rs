@@ -1,5 +1,6 @@
 use super::*;
 
+/// Inherent implementation of [`CameraMode`].
 impl CameraMode {
     /// Cycles to the next GTA camera perspective mode.
     ///
@@ -10,11 +11,27 @@ impl CameraMode {
         match self {
             Self::ThirdPerson => Self::FirstPerson,
             Self::FirstPerson => Self::HoodCam,
-            Self::HoodCam => Self::ThirdPerson,
+            Self::HoodCam => Self::Cinematic,
+            Self::Cinematic => Self::ThirdPerson,
+        }
+    }
+
+    /// Returns the HUD display label for this camera mode.
+    ///
+    /// # Returns
+    ///
+    /// - `&'static str` - Human-readable camera perspective name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ThirdPerson => CAM_NAME_THIRD,
+            Self::FirstPerson => CAM_NAME_FIRST,
+            Self::HoodCam => CAM_NAME_HOOD,
+            Self::Cinematic => CAM_NAME_CINEMATIC,
         }
     }
 }
 
+/// Inherent implementation of [`GtaInputTracker`].
 impl GtaInputTracker {
     /// Creates a new input tracker with third-person GTA camera defaults.
     ///
@@ -35,7 +52,20 @@ impl GtaInputTracker {
             last_pointer_x: 0.0,
             last_pointer_y: 0.0,
             has_last_pointer: false,
+            sensitivity_scale: 1.0,
+            invert_y: false,
         }
+    }
+
+    /// Applies persisted mouse look sensitivity multiplier and vertical inversion flag.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Mouse sensitivity multiplier clamped to `[0.3, 3.0]`.
+    /// - `bool` - Whether vertical look pitch is inverted.
+    pub fn apply_settings(&mut self, sensitivity_scale: f32, invert_y: bool) {
+        self.set_sensitivity_scale(sensitivity_scale.clamp(0.3, 3.0));
+        self.set_invert_y(invert_y);
     }
 
     /// Locks the native cursor for mouse-look gameplay.
@@ -89,9 +119,11 @@ impl GtaInputTracker {
             self.set_has_last_pointer(true);
             delta
         };
-        let next_yaw: f32 = self.get_cam_yaw() - dx * MOUSE_SENSITIVITY;
+        let sens: f32 = MOUSE_SENSITIVITY * self.get_sensitivity_scale().clamp(0.3, 3.0);
+        let y_sign: f32 = if self.get_invert_y() { -1.0 } else { 1.0 };
+        let next_yaw: f32 = self.get_cam_yaw() - dx * sens;
         let next_pitch: f32 =
-            (self.get_cam_pitch() - dy * MOUSE_SENSITIVITY).clamp(MIN_PITCH, MAX_PITCH);
+            (self.get_cam_pitch() - dy * sens * y_sign).clamp(MIN_PITCH, MAX_PITCH);
         self.set_cam_yaw(next_yaw);
         self.set_cam_pitch(next_pitch);
     }
@@ -125,6 +157,7 @@ impl GtaInputTracker {
     }
 }
 
+/// Implements [`Drop`] for [`GtaInputTracker`].
 impl Drop for GtaInputTracker {
     /// Ensures OS mouse cursor lock is released when the tracker is dropped.
     fn drop(&mut self) {

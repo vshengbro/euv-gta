@@ -159,9 +159,15 @@ jobs:
             --verify)
           ls -la euv-gta/dist/web
 
+      - name: configure github pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
       - name: upload github pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: euv-gta/dist/web
 
       - name: wait for github pages artifact index visibility
@@ -169,13 +175,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          ARTIFACT_NAME="github-pages-${{ github.run_attempt }}"
           for attempt in 1 2 3 4 5 6; do
-            if gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=github-pages&per_page=10" \
+            if gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=${ARTIFACT_NAME}&per_page=10" \
               --jq '.artifacts | map(select(.expired | not)) | length' 2>/dev/null | grep -Eq '^[1-9][0-9]*$'; then
-              echo "github-pages artifact indexed (attempt ${attempt}/6)"
+              echo "${ARTIFACT_NAME} artifact indexed (attempt ${attempt}/6)"
               exit 0
             fi
-            echo "Waiting for github-pages artifact index visibility (attempt ${attempt}/6)..."
+            echo "Waiting for ${ARTIFACT_NAME} artifact index visibility (attempt ${attempt}/6)..."
             sleep 5
           done
           echo "Proceeding to deploy-pages after poll window elapsed"
@@ -184,6 +191,8 @@ jobs:
         id: deployment
         continue-on-error: true
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
 
       - name: wait before retrying github pages deploy
         if: steps.deployment.outcome == 'failure'
@@ -193,6 +202,8 @@ jobs:
         id: deployment_retry
         if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
 
       - name: verify live github pages deployment
         env:

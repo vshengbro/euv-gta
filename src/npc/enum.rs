@@ -7,4 +7,8 @@ pub enum PedRole {
     Officer,
     /// High-value mission bounty target who fights back when approached.
     BountyTarget,
+    /// Tactical armored Vice PD SWAT officer deployed at 4 to 5 Wanted stars.
+    Swat,
+    /// Armed Syndicate hostile deployed during Rampage combat missions.
+    Raider,
 }

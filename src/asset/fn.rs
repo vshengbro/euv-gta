@@ -549,7 +549,440 @@ fn push_static_box(
     }
 }
 
-/// Builds the complete GPU mesh library from all 27 Blender 5.3.0 `.glb` models and static terrain.
+/// Appends an axis-aligned local box sub-part into a multi-part procedural prototype builder.
+///
+/// # Arguments
+///
+/// - `&mut Vec<([f32; 3], [f32; 3], MaterialId)>` - Accumulator of `(min, max, material)` parts.
+/// - `[f32; 3]` - Box minimum corner in prototype local space.
+/// - `[f32; 3]` - Box maximum corner in prototype local space.
+/// - `MaterialId` - Surface PBR material for this sub-part.
+fn push_part(
+    parts: &mut Vec<([f32; 3], [f32; 3], MaterialId)>,
+    lo: [f32; 3],
+    hi: [f32; 3],
+    mat: MaterialId,
+) {
+    parts.push((lo, hi, mat));
+}
+
+/// Packs a list of multi-material local box sub-parts into one quantized GPU [`MeshPrototype`].
+///
+/// # Arguments
+///
+/// - `&[([f32; 3], [f32; 3], MaterialId)]` - Local box parts with assigned PBR materials.
+/// - `&mut Vec<QuantizedVertex3D>` - Global quantized vertex buffer.
+/// - `&mut Vec<u32>` - Global triangle index buffer.
+/// - `&mut Vec<QuantizedSkinVertex3D>` - Vertex-aligned default skin sidecar.
+///
+/// # Returns
+///
+/// - `MeshPrototype` - Packed multi-material prototype ready for GPU instancing.
+fn pack_multipart_prototype(
+    parts: &[([f32; 3], [f32; 3], MaterialId)],
+    verts: &mut Vec<QuantizedVertex3D>,
+    inds: &mut Vec<u32>,
+    skin_vertices: &mut Vec<QuantizedSkinVertex3D>,
+) -> MeshPrototype {
+    let mut bmin: [f32; 3] = [f32::MAX; 3];
+    let mut bmax: [f32; 3] = [f32::MIN; 3];
+    for &(lo, hi, _) in parts {
+        for axis in 0..3_usize {
+            bmin[axis] = bmin[axis].min(lo[axis]);
+            bmax[axis] = bmax[axis].max(hi[axis]);
+        }
+    }
+    let bext: [f32; 3] = [
+        (bmax[0] - bmin[0]).max(0.05),
+        (bmax[1] - bmin[1]).max(0.05),
+        (bmax[2] - bmin[2]).max(0.05),
+    ];
+    let mut buckets: HashMap<MaterialId, (Vec<QuantizedVertex3D>, Vec<u32>)> = HashMap::new();
+    for &(lo, hi, mat) in parts {
+        push_static_box(&mut buckets, mat, lo, hi, bmin, bext, 1.4);
+    }
+    let mut slices: Vec<PackedSubMesh> = Vec::with_capacity(buckets.len());
+    let mut total_tris: usize = 0;
+    for &mat in &ALL_MATERIALS {
+        if let Some((bv, bi)) = buckets.remove(&mat) {
+            if bi.is_empty() {
+                continue;
+            }
+            let base_vertex: u32 = verts.len() as u32;
+            let index_start: u32 = inds.len() as u32;
+            let count: u32 = bi.len() as u32;
+            verts.extend_from_slice(&bv);
+            skin_vertices.resize(
+                skin_vertices.len() + bv.len(),
+                QuantizedSkinVertex3D::default(),
+            );
+            inds.extend_from_slice(&bi);
+            total_tris += bi.len() / 3;
+            slices.push(PackedSubMesh::new(
+                mat.index() as u32,
+                mat.is_translucent(),
+                base_vertex,
+                index_start,
+                count,
+            ));
+        }
+    }
+    MeshPrototype::new(bmin, bext, slices, total_tris, None)
+}
+
+/// Builds the sculpted multi-part Vice Sportbike prototype (`+Z` forward, wheels attached at runtime).
+///
+/// # Arguments
+///
+/// - `&mut Vec<QuantizedVertex3D>` - Global vertex buffer.
+/// - `&mut Vec<u32>` - Global index buffer.
+/// - `&mut Vec<QuantizedSkinVertex3D>` - Global skin sidecar.
+///
+/// # Returns
+///
+/// - `MeshPrototype` - Packed sportbike prototype.
+fn pack_sport_bike(
+    verts: &mut Vec<QuantizedVertex3D>,
+    inds: &mut Vec<u32>,
+    skin_vertices: &mut Vec<QuantizedSkinVertex3D>,
+) -> MeshPrototype {
+    let mut parts: Vec<([f32; 3], [f32; 3], MaterialId)> = Vec::with_capacity(14);
+    push_part(
+        &mut parts,
+        [-0.22, 0.34, -0.68],
+        [0.22, 0.72, 0.56],
+        MaterialId::RubberTire,
+    );
+    push_part(
+        &mut parts,
+        [-0.26, 0.68, -0.18],
+        [0.26, 0.96, 0.44],
+        MaterialId::CarPaintCrimson,
+    );
+    push_part(
+        &mut parts,
+        [-0.28, 0.52, 0.44],
+        [0.28, 0.94, 1.02],
+        MaterialId::CarPaintCrimson,
+    );
+    push_part(
+        &mut parts,
+        [-0.20, 0.92, 0.48],
+        [0.20, 1.16, 0.92],
+        MaterialId::CarGlass,
+    );
+    push_part(
+        &mut parts,
+        [-0.20, 0.76, -0.96],
+        [0.20, 0.92, -0.16],
+        MaterialId::CarPaintCrimson,
+    );
+    push_part(
+        &mut parts,
+        [-0.18, 0.72, -0.62],
+        [0.18, 0.84, -0.12],
+        MaterialId::RubberTire,
+    );
+    push_part(
+        &mut parts,
+        [-0.42, 0.94, 0.42],
+        [0.42, 1.00, 0.52],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [-0.16, 0.32, 0.58],
+        [-0.08, 0.94, 0.74],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [0.08, 0.32, 0.58],
+        [0.16, 0.94, 0.74],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [-0.28, 0.34, -0.94],
+        [-0.18, 0.48, -0.12],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [0.18, 0.34, -0.94],
+        [0.28, 0.48, -0.12],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [-0.14, 0.70, 1.01],
+        [0.14, 0.84, 1.06],
+        MaterialId::NeonGold,
+    );
+    push_part(
+        &mut parts,
+        [-0.14, 0.80, -1.00],
+        [0.14, 0.90, -0.95],
+        MaterialId::NeonPink,
+    );
+    pack_multipart_prototype(&parts, verts, inds, skin_vertices)
+}
+
+/// Builds the sculpted multi-part armored heavy hauler truck prototype (`+Z` forward).
+///
+/// # Arguments
+///
+/// - `&mut Vec<QuantizedVertex3D>` - Global vertex buffer.
+/// - `&mut Vec<u32>` - Global index buffer.
+/// - `&mut Vec<QuantizedSkinVertex3D>` - Global skin sidecar.
+///
+/// # Returns
+///
+/// - `MeshPrototype` - Packed heavy truck prototype.
+fn pack_heavy_truck(
+    verts: &mut Vec<QuantizedVertex3D>,
+    inds: &mut Vec<u32>,
+    skin_vertices: &mut Vec<QuantizedSkinVertex3D>,
+) -> MeshPrototype {
+    let mut parts: Vec<([f32; 3], [f32; 3], MaterialId)> = Vec::with_capacity(16);
+    push_part(
+        &mut parts,
+        [-1.18, 0.52, -3.15],
+        [1.18, 0.92, 2.95],
+        MaterialId::RubberTire,
+    );
+    push_part(
+        &mut parts,
+        [-1.16, 0.92, 0.58],
+        [1.16, 2.68, 2.42],
+        MaterialId::CarPaintCyan,
+    );
+    push_part(
+        &mut parts,
+        [-1.12, 0.92, 2.40],
+        [1.12, 1.88, 3.02],
+        MaterialId::CarPaintCyan,
+    );
+    push_part(
+        &mut parts,
+        [-1.04, 1.86, 2.38],
+        [1.04, 2.54, 2.48],
+        MaterialId::CarGlass,
+    );
+    push_part(
+        &mut parts,
+        [-0.94, 0.98, 3.00],
+        [0.94, 1.78, 3.12],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [-1.24, 0.56, 2.96],
+        [1.24, 0.96, 3.20],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [-1.22, 1.05, 0.36],
+        [-1.06, 3.24, 0.54],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [1.06, 1.05, 0.36],
+        [1.22, 3.24, 0.54],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [-1.20, 0.92, -3.15],
+        [1.20, 2.86, 0.32],
+        MaterialId::SidewalkConcrete,
+    );
+    push_part(
+        &mut parts,
+        [-1.24, 1.72, -3.05],
+        [1.24, 2.12, 0.22],
+        MaterialId::StuntRamp,
+    );
+    push_part(
+        &mut parts,
+        [-1.06, 0.98, 3.08],
+        [-0.72, 1.24, 3.16],
+        MaterialId::NeonGold,
+    );
+    push_part(
+        &mut parts,
+        [0.72, 0.98, 3.08],
+        [1.06, 1.24, 3.16],
+        MaterialId::NeonGold,
+    );
+    push_part(
+        &mut parts,
+        [-0.88, 2.66, 2.28],
+        [0.88, 2.78, 2.44],
+        MaterialId::NeonGold,
+    );
+    push_part(
+        &mut parts,
+        [-1.06, 0.72, -3.20],
+        [-0.62, 0.96, -3.12],
+        MaterialId::NeonPink,
+    );
+    push_part(
+        &mut parts,
+        [0.62, 0.72, -3.20],
+        [1.06, 0.96, -3.12],
+        MaterialId::NeonPink,
+    );
+    pack_multipart_prototype(&parts, verts, inds, skin_vertices)
+}
+
+/// Builds the cantilevered urban intersection traffic signal gantry prototype.
+///
+/// # Arguments
+///
+/// - `&mut Vec<QuantizedVertex3D>` - Global vertex buffer.
+/// - `&mut Vec<u32>` - Global index buffer.
+/// - `&mut Vec<QuantizedSkinVertex3D>` - Global skin sidecar.
+///
+/// # Returns
+///
+/// - `MeshPrototype` - Packed traffic light prototype.
+fn pack_traffic_light(
+    verts: &mut Vec<QuantizedVertex3D>,
+    inds: &mut Vec<u32>,
+    skin_vertices: &mut Vec<QuantizedSkinVertex3D>,
+) -> MeshPrototype {
+    let mut parts: Vec<([f32; 3], [f32; 3], MaterialId)> = Vec::with_capacity(8);
+    push_part(
+        &mut parts,
+        [-0.28, 0.0, -0.28],
+        [0.28, 0.42, 0.28],
+        MaterialId::SidewalkConcrete,
+    );
+    push_part(
+        &mut parts,
+        [-0.14, 0.42, -0.14],
+        [0.14, 6.20, 0.14],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [-0.12, 5.72, -0.12],
+        [5.80, 5.96, 0.12],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [2.10, 4.95, -0.22],
+        [2.58, 5.92, 0.22],
+        MaterialId::RubberTire,
+    );
+    push_part(
+        &mut parts,
+        [4.60, 4.95, -0.22],
+        [5.08, 5.92, 0.22],
+        MaterialId::RubberTire,
+    );
+    push_part(
+        &mut parts,
+        [2.16, 5.05, -0.26],
+        [2.52, 5.82, 0.26],
+        MaterialId::NeonGold,
+    );
+    push_part(
+        &mut parts,
+        [4.66, 5.05, -0.26],
+        [5.02, 5.82, 0.26],
+        MaterialId::NeonGold,
+    );
+    pack_multipart_prototype(&parts, verts, inds, skin_vertices)
+}
+
+/// Builds the explosive industrial hazard fuel barrel prototype.
+///
+/// # Arguments
+///
+/// - `&mut Vec<QuantizedVertex3D>` - Global vertex buffer.
+/// - `&mut Vec<u32>` - Global index buffer.
+/// - `&mut Vec<QuantizedSkinVertex3D>` - Global skin sidecar.
+///
+/// # Returns
+///
+/// - `MeshPrototype` - Packed fuel barrel prototype.
+fn pack_fuel_barrel(
+    verts: &mut Vec<QuantizedVertex3D>,
+    inds: &mut Vec<u32>,
+    skin_vertices: &mut Vec<QuantizedSkinVertex3D>,
+) -> MeshPrototype {
+    let mut parts: Vec<([f32; 3], [f32; 3], MaterialId)> = Vec::with_capacity(6);
+    push_part(
+        &mut parts,
+        [-0.36, 0.0, -0.36],
+        [0.36, 1.08, 0.36],
+        MaterialId::CarPaintCrimson,
+    );
+    push_part(
+        &mut parts,
+        [-0.40, 0.02, -0.40],
+        [0.40, 0.12, 0.40],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [-0.40, 0.96, -0.40],
+        [0.40, 1.08, 0.40],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [-0.39, 0.42, -0.39],
+        [0.39, 0.66, 0.39],
+        MaterialId::StuntRamp,
+    );
+    pack_multipart_prototype(&parts, verts, inds, skin_vertices)
+}
+
+/// Builds the glowing beveled supply pickup crate prototype.
+///
+/// # Arguments
+///
+/// - `&mut Vec<QuantizedVertex3D>` - Global vertex buffer.
+/// - `&mut Vec<u32>` - Global index buffer.
+/// - `&mut Vec<QuantizedSkinVertex3D>` - Global skin sidecar.
+///
+/// # Returns
+///
+/// - `MeshPrototype` - Packed pickup crate prototype.
+fn pack_pickup_crate(
+    verts: &mut Vec<QuantizedVertex3D>,
+    inds: &mut Vec<u32>,
+    skin_vertices: &mut Vec<QuantizedSkinVertex3D>,
+) -> MeshPrototype {
+    let mut parts: Vec<([f32; 3], [f32; 3], MaterialId)> = Vec::with_capacity(4);
+    push_part(
+        &mut parts,
+        [-0.42, -0.42, -0.42],
+        [0.42, 0.42, 0.42],
+        MaterialId::NeonCyan,
+    );
+    push_part(
+        &mut parts,
+        [-0.48, -0.14, -0.48],
+        [0.48, 0.14, 0.48],
+        MaterialId::ChromeAlloy,
+    );
+    push_part(
+        &mut parts,
+        [-0.14, -0.48, -0.48],
+        [0.14, 0.48, 0.48],
+        MaterialId::ChromeAlloy,
+    );
+    pack_multipart_prototype(&parts, verts, inds, skin_vertices)
+}
+
+/// Builds the complete GPU mesh library from all 27 Blender 5.3.0 `.glb` models, procedural prototypes, and static terrain.
 ///
 /// # Arguments
 ///
@@ -559,13 +992,13 @@ fn push_static_box(
 ///
 /// - `AssetMeshLibrary` - GPU-resident mesh library with zero-copy `Arc<GpuPbrMeshBuffer>`.
 pub(crate) fn build_asset_mesh_library(city: &CityWorld) -> AssetMeshLibrary {
-    let mut verts: Vec<QuantizedVertex3D> = Vec::with_capacity(340_000);
-    let mut inds: Vec<u32> = Vec::with_capacity(680_000);
-    let mut skin_vertices: Vec<QuantizedSkinVertex3D> = Vec::with_capacity(340_000);
+    let mut verts: Vec<QuantizedVertex3D> = Vec::with_capacity(348_000);
+    let mut inds: Vec<u32> = Vec::with_capacity(696_000);
+    let mut skin_vertices: Vec<QuantizedSkinVertex3D> = Vec::with_capacity(348_000);
     let extra_base_idx: u32 = ENTITY_MAT_INDEX + 1;
     let mut extra_materials: Vec<GpuMaterialData3D> = Vec::with_capacity(64);
     let p_box: MeshPrototype = pack_unit_box(&mut verts, &mut inds, &mut skin_vertices);
-    let mut prototypes: Vec<MeshPrototype> = Vec::with_capacity(28);
+    let mut prototypes: Vec<MeshPrototype> = Vec::with_capacity(33);
     prototypes.push(p_box);
     for &(_name, glb_bytes) in &ALL_BLENDER_GLBS {
         let proto: MeshPrototype = pack_blender_glb(
@@ -578,6 +1011,15 @@ pub(crate) fn build_asset_mesh_library(city: &CityWorld) -> AssetMeshLibrary {
         );
         prototypes.push(proto);
     }
+    prototypes.push(pack_sport_bike(&mut verts, &mut inds, &mut skin_vertices));
+    prototypes.push(pack_heavy_truck(&mut verts, &mut inds, &mut skin_vertices));
+    prototypes.push(pack_traffic_light(
+        &mut verts,
+        &mut inds,
+        &mut skin_vertices,
+    ));
+    prototypes.push(pack_fuel_barrel(&mut verts, &mut inds, &mut skin_vertices));
+    prototypes.push(pack_pickup_crate(&mut verts, &mut inds, &mut skin_vertices));
     let static_bmin: [f32; 3] = [-1800.0, -8.0, -1800.0];
     let static_bext: [f32; 3] = [3600.0, 260.0, 3600.0];
     let mut buckets: HashMap<MaterialId, (Vec<QuantizedVertex3D>, Vec<u32>)> = HashMap::new();

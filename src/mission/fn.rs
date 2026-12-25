@@ -1,10 +1,10 @@
 use super::*;
 
-/// Constructs one of the 9 GTA mission templates by rotating index.
+/// Constructs one of the 10 GTA mission templates by rotating index.
 ///
 /// # Arguments
 ///
-/// - `usize` - Mission template index (`0..9`).
+/// - `usize` - Mission template index (`0..10`).
 ///
 /// # Returns
 ///
@@ -23,7 +23,7 @@ pub(crate) fn build_mission_by_index(idx: usize) -> ActiveMission {
             MissionKind::StreetRace,
             MISSION_TITLE_RACE,
             MISSION_OBJ_RACE,
-            [144.0, 0.2, 0.0],
+            [192.0, 0.2, 0.0],
             4,
             120.0,
             5_000,
@@ -32,7 +32,7 @@ pub(crate) fn build_mission_by_index(idx: usize) -> ActiveMission {
             MissionKind::StuntChallenge,
             MISSION_TITLE_STUNT,
             MISSION_OBJ_STUNT,
-            [254.0, 0.2, 0.0],
+            [716.0, 0.2, 48.0],
             1,
             90.0,
             4_500,
@@ -41,7 +41,7 @@ pub(crate) fn build_mission_by_index(idx: usize) -> ActiveMission {
             MissionKind::PoliceEscape,
             MISSION_TITLE_ESCAPE,
             MISSION_OBJ_ESCAPE,
-            [72.0, 0.2, 72.0],
+            [96.0, 0.22, 96.0],
             1,
             150.0,
             6_500,
@@ -50,7 +50,7 @@ pub(crate) fn build_mission_by_index(idx: usize) -> ActiveMission {
             MissionKind::BountyTakedown,
             MISSION_TITLE_BOUNTY,
             MISSION_OBJ_BOUNTY,
-            [-72.0, 0.2, -72.0],
+            [-96.0, 0.22, -96.0],
             1,
             120.0,
             7_500,
@@ -59,7 +59,7 @@ pub(crate) fn build_mission_by_index(idx: usize) -> ActiveMission {
             MissionKind::HarborSmuggler,
             MISSION_TITLE_SMUGGLER,
             MISSION_OBJ_SMUGGLER,
-            [216.0, 0.2, 168.0],
+            [480.0, 0.25, 576.0],
             1,
             110.0,
             5_500,
@@ -91,7 +91,7 @@ pub(crate) fn build_mission_by_index(idx: usize) -> ActiveMission {
             150.0,
             4_200,
         ),
-        _ => (
+        8 => (
             MissionKind::Vigilante,
             MISSION_TITLE_VIGILANTE,
             MISSION_OBJ_VIGILANTE,
@@ -99,6 +99,15 @@ pub(crate) fn build_mission_by_index(idx: usize) -> ActiveMission {
             2,
             140.0,
             8_500,
+        ),
+        _ => (
+            MissionKind::Rampage,
+            MISSION_TITLE_RAMPAGE,
+            MISSION_OBJ_RAMPAGE,
+            [384.0, 0.25, 0.0],
+            8,
+            90.0,
+            14_000,
         ),
     };
     ActiveMission {
@@ -111,6 +120,20 @@ pub(crate) fn build_mission_by_index(idx: usize) -> ActiveMission {
         time_left,
         reward_cash,
     }
+}
+
+/// Converts a named district into a [`SlashCommand::Teleport`] target using its canonical spawn coordinates.
+///
+/// # Arguments
+///
+/// - `District` - Destination Vice Coast district.
+///
+/// # Returns
+///
+/// - `SlashCommand` - Teleport command targeting `(spawn_x, spawn_z)`.
+fn teleport_district(district: District) -> SlashCommand {
+    let sp: [f32; 3] = district.spawn_point();
+    SlashCommand::Teleport(sp[0], sp[2])
 }
 
 /// Parses a user slash command string into a typed [`SlashCommand`].
@@ -140,6 +163,9 @@ pub(crate) fn parse_command_str(raw: &str) -> SlashCommand {
                 ARG_BOAT => VehicleKind::Speedboat,
                 ARG_SUV => VehicleKind::Suv,
                 ARG_COUPE => VehicleKind::Coupe,
+                ARG_BIKE => VehicleKind::Bike,
+                ARG_TRUCK => VehicleKind::Truck,
+                ARG_SEDAN => VehicleKind::Sedan,
                 ARG_LAMBO => VehicleKind::Lambo,
                 _ => VehicleKind::Lambo,
             };
@@ -167,13 +193,19 @@ pub(crate) fn parse_command_str(raw: &str) -> SlashCommand {
             SlashCommand::SetWeather(rain)
         }
         CMD_TP => match arg1.as_str() {
-            ARG_BEACH => SlashCommand::Teleport(240.0, 0.0),
-            ARG_AIRPORT => SlashCommand::Teleport(-180.0, 180.0),
-            ARG_HARBOR => SlashCommand::Teleport(216.0, 168.0),
-            ARG_DOWNTOWN => SlashCommand::Teleport(0.0, 18.0),
+            ARG_BEACH => teleport_district(District::ViceBeach),
+            ARG_AIRPORT => teleport_district(District::SunsetAirport),
+            ARG_HARBOR => teleport_district(District::HarborDocks),
+            ARG_DOWNTOWN => teleport_district(District::Downtown),
+            ARG_NEON => teleport_district(District::NeonStrip),
+            ARG_ISLAND => teleport_district(District::StarfishIsland),
+            ARG_MILITARY => teleport_district(District::MilitaryBase),
+            ARG_HILLS => teleport_district(District::PalmHills),
+            ARG_VINEWOOD => teleport_district(District::VinewoodHills),
+            ARG_HIGHWAY => teleport_district(District::CoastalHighway),
             _ => {
                 let tx: f32 = arg1.parse::<f32>().unwrap_or(0.0);
-                let tz: f32 = arg2.parse::<f32>().unwrap_or(18.0);
+                let tz: f32 = arg2.parse::<f32>().unwrap_or(22.0);
                 SlashCommand::Teleport(tx, tz)
             }
         },
@@ -184,6 +216,11 @@ pub(crate) fn parse_command_str(raw: &str) -> SlashCommand {
         }
         CMD_WEAPONS => SlashCommand::GiveWeapons,
         CMD_MISSION => SlashCommand::StartMission,
+        CMD_GOD => SlashCommand::ToggleGod,
+        CMD_PHOTO => SlashCommand::TogglePhoto,
+        CMD_SAVE => SlashCommand::SaveGame,
+        CMD_LOAD => SlashCommand::LoadGame,
+        CMD_CHEAT => SlashCommand::OpenTrainer,
         _ => SlashCommand::Unknown,
     }
 }

@@ -1,5 +1,6 @@
 use super::*;
 
+/// Inherent implementation of [`NpcSystem`].
 impl NpcSystem {
     /// Spawns the initial sidewalk civilian crowd across Vice Coast.
     ///
@@ -47,6 +48,9 @@ impl NpcSystem {
             0.0
         });
         w.set_los_visible(clamped > 0);
+        if clamped == 0 {
+            w.set_roadblock_cooldown(0.0);
+        }
         self.set_wanted(w);
     }
 
@@ -84,7 +88,45 @@ impl NpcSystem {
         id
     }
 
-    /// Applies damage to a pedestrian by index, returning `(killed, is_bounty)`.
+    /// Spawns a squad of armed Syndicate raiders around `center` for the Rampage mission.
+    ///
+    /// # Arguments
+    ///
+    /// - `&CityWorld` - City collision and ground elevation world.
+    /// - `[f32; 3]` - Ring center position for the raider encounter.
+    /// - `usize` - Number of Syndicate raiders to spawn.
+    pub fn spawn_rampage_raiders(&mut self, city: &CityWorld, center: [f32; 3], count: usize) {
+        let total: usize = count.max(1);
+        for i in 0..count {
+            let ang: f32 = (i as f32 / total as f32) * TAU;
+            let rad: f32 = 18.0 + (i % 3) as f32 * 8.0;
+            let tx: f32 =
+                (center[0] + ang.cos() * rad).clamp(-CITY_HALF_EXTENT + 20.0, OCEAN_START_X - 20.0);
+            let tz: f32 = (center[2] + ang.sin() * rad)
+                .clamp(-CITY_HALF_EXTENT + 20.0, CITY_HALF_EXTENT - 20.0);
+            let ([rx, rz], _): ([f32; 2], bool) = city.resolve_circle_collision(tx, tz, 0.65, 0.25);
+            let gy: f32 = city.ground_height_at(rx, rz);
+            let id: u32 = self.get_next_id();
+            self.set_next_id(id + 1);
+            let yaw: f32 = (center[0] - rx).atan2(center[2] - rz);
+            self.get_mut_peds().push(Pedestrian {
+                id,
+                role: PedRole::Raider,
+                pos: [rx, gy, rz],
+                vel: [0.0, 0.0, 0.0],
+                yaw,
+                health: RAIDER_HEALTH,
+                alive: true,
+                fleeing: false,
+                ragdoll_timer: 0.0,
+                walk_phase: i as f32 * 0.5,
+                shirt_color: [0.80, 0.12, 0.18],
+                shoot_cooldown: 0.55 + (i % 3) as f32 * 0.15,
+            });
+        }
+    }
+
+    /// Applies damage to a pedestrian by index, returning `(killed, is_mission_hostile)`.
     ///
     /// # Arguments
     ///
@@ -93,7 +135,7 @@ impl NpcSystem {
     ///
     /// # Returns
     ///
-    /// - `(bool, bool)` - `(newly_killed, was_bounty_target)`.
+    /// - `(bool, bool)` - `(newly_killed, was_bounty_or_raider_target)`.
     pub fn damage_ped(&mut self, idx: usize, amount: f32) -> (bool, bool) {
         if let Some(p) = self.get_mut_peds().get_mut(idx) {
             if !p.get_alive() {
@@ -104,7 +146,8 @@ impl NpcSystem {
             p.set_fleeing(p.get_role() == PedRole::Civilian);
             if nh <= 0.0 {
                 p.set_alive(false);
-                return (true, p.get_role() == PedRole::BountyTarget);
+                let hostile: bool = matches!(p.get_role(), PedRole::BountyTarget | PedRole::Raider);
+                return (true, hostile);
             }
         }
         (false, false)
@@ -139,7 +182,7 @@ impl NpcSystem {
         false
     }
 
-    /// Computes the nearest active police officer or pursuit cruiser distance to `pos` for Busted checks.
+    /// Computes the nearest active police officer, SWAT unit, or pursuit cruiser distance to `pos` for Busted checks.
     ///
     /// # Arguments
     ///
@@ -162,7 +205,8 @@ impl NpcSystem {
             }
         }
         for p in self.get_peds() {
-            if p.get_alive() && p.get_role() == PedRole::Officer {
+            let is_law: bool = matches!(p.get_role(), PedRole::Officer | PedRole::Swat);
+            if p.get_alive() && is_law {
                 let pp: [f32; 3] = p.get_pos();
                 let d: f32 = ((pp[0] - pos[0]).powi(2) + (pp[2] - pos[2]).powi(2)).sqrt();
                 best = best.min(d);
@@ -192,7 +236,31 @@ impl NpcSystem {
         player_pos: [f32; 3],
         gunfire_recent: bool,
     ) -> f32 {
-        step_pedestrian_and_wanted(self, dt, city, vehicles, player_pos, gunfire_recent)
+        self.step_with_options(dt, city, vehicles, player_pos, (gunfire_recent, false, 0.0))
+    }
+
+    /// Advances pedestrian AI and escalating 1-5 star police response with cheat options and heading-aware roadblocks.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Delta time in seconds.
+    /// - `&CityWorld` - City collision world.
+    /// - `&mut VehicleSystem` - Vehicle system for spawning pursuit units, helicopters, and roadblocks.
+    /// - `[f32; 3]` - Current player position.
+    /// - `(bool, bool, f32)` - `(gunfire_recent, never_wanted, player_yaw)` tactical options tuple.
+    ///
+    /// # Returns
+    ///
+    /// - `f32` - Total hostile gunshot damage dealt to the player this frame.
+    pub fn step_with_options(
+        &mut self,
+        dt: f32,
+        city: &CityWorld,
+        vehicles: &mut VehicleSystem,
+        player_pos: [f32; 3],
+        options: (bool, bool, f32),
+    ) -> f32 {
+        step_pedestrian_and_wanted(self, dt, city, vehicles, player_pos, options)
     }
 
     /// Counts how many living bounty targets remain in the city.
@@ -204,6 +272,30 @@ impl NpcSystem {
         self.get_peds()
             .iter()
             .filter(|p: &&Pedestrian| p.get_alive() && p.get_role() == PedRole::BountyTarget)
+            .count()
+    }
+
+    /// Counts how many living Syndicate Rampage raiders remain in the city.
+    ///
+    /// # Returns
+    ///
+    /// - `usize` - Living raider count.
+    pub fn alive_raider_count(&self) -> usize {
+        self.get_peds()
+            .iter()
+            .filter(|p: &&Pedestrian| p.get_alive() && p.get_role() == PedRole::Raider)
+            .count()
+    }
+
+    /// Counts how many living Vice PD SWAT tactical officers are currently deployed.
+    ///
+    /// # Returns
+    ///
+    /// - `usize` - Living SWAT officer count.
+    pub fn alive_swat_count(&self) -> usize {
+        self.get_peds()
+            .iter()
+            .filter(|p: &&Pedestrian| p.get_alive() && p.get_role() == PedRole::Swat)
             .count()
     }
 
@@ -225,7 +317,11 @@ impl NpcSystem {
         let mut best: Option<(usize, f32, PedRole)> = None;
         for (i, p) in self.get_peds().iter().enumerate() {
             let skip: bool = !p.get_alive() || p.get_ragdoll_timer() > 0.0;
-            if skip || p.get_role() == PedRole::BountyTarget {
+            let non_interact: bool = matches!(
+                p.get_role(),
+                PedRole::BountyTarget | PedRole::Raider | PedRole::Swat
+            );
+            if skip || non_interact {
                 continue;
             }
             let pp: [f32; 3] = p.get_pos();

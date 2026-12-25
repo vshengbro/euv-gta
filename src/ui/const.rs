@@ -1,17 +1,20 @@
 /// Minimap square size in logical pixels.
-pub const MINIMAP_SIZE: f32 = 172.0;
+pub const MINIMAP_SIZE: f32 = 176.0;
 
 /// World radius shown on the bottom-left radar minimap in meters.
-pub const MINIMAP_WORLD_RADIUS: f32 = 240.0;
+pub const MINIMAP_WORLD_RADIUS: f32 = 250.0;
 
 /// Main lobby primary game title.
 pub const LOBBY_TITLE: &str = "EuvGTA: VICE COAST";
 
 /// Main lobby subtitle banner.
-pub const LOBBY_SUBTITLE: &str = "3072m OPEN-WORLD METROPOLIS  |  10 DISTRICTS  |  METAL PBR";
+pub const LOBBY_SUBTITLE: &str = "3072m COASTAL METROPOLIS  |  10 DISTRICTS  |  INSTANCED PBR";
+
+/// Main lobby continue saved game button label.
+pub const LOBBY_BTN_CONTINUE: &str = "CONTINUE SAVED GAME  [ENTER]";
 
 /// Main lobby play button label.
-pub const LOBBY_BTN_PLAY: &str = "PLAY FREE ROAM  [ENTER / CLICK]";
+pub const LOBBY_BTN_PLAY: &str = "NEW FREE ROAM  [N / CLICK]";
 
 /// Main lobby character selector hint.
 pub const LOBBY_HINT_CHAR: &str = "PROTAGONIST  [C / CLICK TO SWITCH]";
@@ -22,26 +25,41 @@ pub const LOBBY_HINT_DISTRICT: &str = "START DISTRICT  [B / CLICK TO CYCLE]";
 /// Main lobby weather selector hint.
 pub const LOBBY_HINT_WEATHER: &str = "WEATHER PRESET  [T / CLICK TO CYCLE]";
 
+/// Main lobby secondary button for save slots.
+pub const LOBBY_BTN_SLOTS: &str = "SAVE SLOTS [L]";
+
+/// Main lobby secondary button for settings.
+pub const LOBBY_BTN_SETTINGS: &str = "SETTINGS [O]";
+
+/// Main lobby secondary button for controls.
+pub const LOBBY_BTN_CONTROLS: &str = "CONTROLS [H]";
+
 /// Main lobby footer controls summary.
-pub const LOBBY_FOOTER: &str = "WASD/ARROWS: Drive & Walk  |  F: Enter Car  |  X: Special Ability  |  SPACE: Handbrake  |  SHIFT: Nitro";
+pub const LOBBY_FOOTER: &str = "WASD: Move/Drive  |  F: Vehicle  |  Q: Weapon Wheel  |  HOME / ~: Cheat Trainer  |  P: Photo Mode  |  ESC: Pause";
 
 /// Pause menu title banner.
-pub const PAUSE_TITLE: &str = "GAME PAUSED  -  VICE COAST";
+pub const PAUSE_TITLE: &str = "PAUSED  -  VICE COAST";
 
 /// Pause menu resume button label.
-pub const PAUSE_BTN_RESUME: &str = "RESUME GAME  [ESC / CLICK]";
+pub const PAUSE_BTN_RESUME: &str = "RESUME GAME  [ESC]";
 
-/// Pause menu switch character label.
-pub const PAUSE_BTN_CHAR: &str = "SWITCH PROTAGONIST  [C / CLICK]";
+/// Pause menu save/load slots button label.
+pub const PAUSE_BTN_SAVES: &str = "SAVE / LOAD SLOTS  [L]";
 
-/// Pause menu weather toggle label.
-pub const PAUSE_BTN_WEATHER: &str = "CYCLE WEATHER  [T / CLICK]";
+/// Pause menu cheat trainer button label.
+pub const PAUSE_BTN_TRAINER: &str = "CHEAT TRAINER  [HOME / ~]";
 
-/// Pause menu fast travel label.
-pub const PAUSE_BTN_TRAVEL: &str = "FAST TRAVEL NEXT DISTRICT  [B / CLICK]";
+/// Pause menu photo mode button label.
+pub const PAUSE_BTN_PHOTO: &str = "PHOTO MODE  [P]";
+
+/// Pause menu settings button label.
+pub const PAUSE_BTN_SETTINGS: &str = "SETTINGS  [O]";
+
+/// Pause menu achievements button label.
+pub const PAUSE_BTN_ACHIEVEMENTS: &str = "ACHIEVEMENTS  [J]";
 
 /// Pause menu return to lobby label.
-pub const PAUSE_BTN_LOBBY: &str = "RETURN TO MAIN LOBBY  [Q / CLICK]";
+pub const PAUSE_BTN_LOBBY: &str = "RETURN TO TITLE SCREEN  [Q]";
 
 /// Wasted overlay headline.
 pub const OVERLAY_WASTED: &str = "WASTED";
@@ -58,30 +76,32 @@ pub const OVERLAY_BUSTED_SUB: &str = "Vice PD Bail Fine: -$750  |  Wanted Cleare
 /// Arrest warning prompt while police are closing in.
 pub const HUD_ARREST_WARNING: &str = "POLICE ARRESTING! ACCELERATE OR RUN!";
 
-/// Title banner displayed in the help modal.
-pub const HUD_TITLE_HELP: &str = "EuvGTA: VICE COAST - CONTROLS";
+/// Title banner displayed in the controls modal.
+pub const HUD_TITLE_HELP: &str = "EuvGTA: VICE COAST - CONTROLS & CHEATS";
 
 /// Help modal line 1: movement and driving.
 pub const HELP_LINE_MOVE: &str =
-    "W/S or UP/DOWN: Throttle & Brake/Reverse  |  A/D or LEFT/RIGHT: Steer";
+    "WASD / Arrows: Walk & Drive | SHIFT: Sprint / Nitro | SPACE: Jump / Handbrake / Heli Up";
 
 /// Help modal line 2: vehicles and combat.
 pub const HELP_LINE_ACTION: &str =
-    "F: Enter/Hijack Vehicle  |  SPACE: Handbrake Drift / Jump / Heli Up  |  SHIFT: Nitro / Sprint";
+    "F: Enter/Hijack Vehicle | Q: Weapon Wheel | LMB: Fire | 1-0,-,=: 12 Weapons | R: Reload";
 
-/// Help modal line 3: weapons and character abilities.
-pub const HELP_LINE_COMBAT: &str = "LMB: Fire  |  1-9,0,-,= or [/]: 12 Weapons (INF Ammo)  |  R: Reload  |  X: Special  |  C: Switch";
+/// Help modal line 3: character abilities and world.
+pub const HELP_LINE_COMBAT: &str = "X: Special Ability | C: Switch Hero | M: 10 Missions | E: Service / Talk NPC | U: GPS Waypoint";
 
-/// Help modal line 4: world and HUD shortcuts.
-pub const HELP_LINE_WORLD: &str = "M: 9 Missions  |  V: Camera  |  T: Weather  |  G: Radio  |  E: Service / Talk NPC  |  ESC: Pause";
+/// Help modal line 4: trainer, photo mode, and camera.
+pub const HELP_LINE_WORLD: &str = "HOME / ~: Built-In Cheat Trainer | P: Photo Mode | V: Camera (4 Modes) | G: Radio | TAB: Telemetry";
 
-/// Help modal line 5: console commands.
-pub const HELP_LINE_CMDS: &str =
-    "Commands (/): /car lambo|heli|boat  /wanted 0-5  /weather rain|storm  /tp airport|military";
+/// Help modal line 5: classic cheat codes and console commands.
+pub const HELP_LINE_CMDS: &str = "Classic Cheats (type live): HESOYAM, BAGUVIX, AEZAKMI, FULLCLIP, LAMBO, HELI, BIKE, TRUCK, ROCKETMAN, MOONMAN";
+
+/// Help modal line 6: slash commands.
+pub const HELP_LINE_SLASH: &str = "Slash Console (/): /car <type>  /wanted 0-5  /time night|noon  /tp beach|airport|harbor|island  /save  /god";
 
 /// Prompt shown when pointer is unlocked during play.
 pub const HUD_CLICK_TO_LOCK: &str =
-    "Click viewport for mouse look  |  H: Controls  |  ESC: Pause Menu";
+    "Click viewport for mouse look  |  HOME / ~: Cheat Trainer  |  Q: Weapon Wheel  |  ESC: Pause";
 
 /// Slash command console prompt hint.
 pub const HUD_CONSOLE_HINT: &str = "ENTER to execute  |  ESC to cancel";
@@ -124,3 +144,45 @@ pub const TOUCH_LABEL_CAR: &str = "CAR";
 
 /// Mobile touch jump button label.
 pub const TOUCH_LABEL_JUMP: &str = "JMP";
+
+/// Total number of interactive rows in the Settings overlay.
+pub const SETTINGS_ROW_COUNT: usize = 10;
+
+pub(crate) const SETTINGS_TITLE: &str = "SETTINGS  -  GRAPHICS, AUDIO & CONTROLS";
+pub(crate) const SETTINGS_FOOTER: &str =
+    "UP/DOWN: Select  |  LEFT/RIGHT/ENTER/CLICK: Adjust  |  ESC: Save & Close";
+pub(crate) const SAVES_TITLE: &str = "SAVE / LOAD GAME SLOTS";
+pub(crate) const SAVES_FOOTER: &str =
+    "UP/DOWN: Select Slot  |  ENTER: Load  |  S: Save Here  |  DEL: Delete  |  ESC: Back";
+pub(crate) const SAVES_SLOT_AUTO: &str = "SLOT 0  [AUTOSAVE]";
+pub(crate) const SAVES_SLOT_EMPTY: &str = "Empty Save Slot";
+pub(crate) const ACH_MODAL_TITLE: &str = "ACHIEVEMENTS  -  VICE COAST";
+pub(crate) const ACH_MODAL_FOOTER: &str = "ESC / CLICK OUTSIDE: Close Achievements";
+pub(crate) const ACH_STATUS_UNLOCKED: &str = "UNLOCKED";
+pub(crate) const ACH_STATUS_LOCKED: &str = "LOCKED";
+pub(crate) const TRAINER_TITLE: &str = "VICE COAST CHEAT TRAINER";
+pub(crate) const TRAINER_FOOTER: &str =
+    "LEFT/RIGHT: Tab  |  UP/DOWN: Row  |  ENTER/CLICK: Execute  |  HOME / ~ or ESC: Close";
+pub(crate) const TRAINER_CODE_HINT: &str =
+    "Live Codes: HESOYAM  BAGUVIX  AEZAKMI  FULLCLIP  ROCKETMAN  MOONMAN  LAMBO  BIKE  TRUCK";
+pub(crate) const TRAINER_BADGE_ON: &str = "[ON]";
+pub(crate) const TRAINER_BADGE_OFF: &str = "[OFF]";
+pub(crate) const TRAINER_BADGE_RUN: &str = "[RUN]";
+pub(crate) const MINIMAP_COMPASS_N: &str = "N";
+pub(crate) const WHEEL_TITLE: &str = "WEAPON WHEEL  [Q / CLICK / 1-0]";
+pub(crate) const WHEEL_SUBTITLE: &str = "BULLET TIME ACTIVE - SELECT ARSENAL SLOT";
+pub(crate) const PHOTO_TITLE: &str = "PHOTO MODE STUDIO";
+pub(crate) const PHOTO_CONTROLS: &str = "WASD/SPACE/C: Fly  |  Arrows: Aim  |  Z/X: Roll  |  -/=: FOV  |  F: Filter  |  T: Time  |  H: Hide HUD  |  ESC: Exit";
+pub(crate) const SETTING_ROW_QUALITY: &str = "Graphics Quality";
+pub(crate) const SETTING_ROW_TONEMAP: &str = "HDR Tonemapper";
+pub(crate) const SETTING_ROW_FOV: &str = "Field of View";
+pub(crate) const SETTING_ROW_SENS: &str = "Mouse Sensitivity";
+pub(crate) const SETTING_ROW_INVERT: &str = "Invert Y Look";
+pub(crate) const SETTING_ROW_MASTER: &str = "Master Volume";
+pub(crate) const SETTING_ROW_SFX: &str = "SFX Volume";
+pub(crate) const SETTING_ROW_RADIO: &str = "Radio Volume";
+pub(crate) const SETTING_ROW_MUTE: &str = "Mute Audio";
+pub(crate) const SETTING_ROW_FPS: &str = "Show FPS Counter";
+pub(crate) const VALUE_ON: &str = "ON";
+pub(crate) const VALUE_OFF: &str = "OFF";
+pub(crate) const RADIO_LABEL_PREFIX: &str = "FM:";

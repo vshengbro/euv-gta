@@ -28,7 +28,7 @@ pub struct BuildingInstance {
     pub(crate) color: [f32; 4],
 }
 
-/// Placed instanced 3D prop (palm tree, street lamp, or stunt ramp) in world space.
+/// Placed instanced 3D prop (palm tree, street lamp, traffic signal, or stunt ramp) in world space.
 #[derive(Clone, Copy, CustomDebug, Getter, New)]
 pub struct PropInstance {
     #[get(type(copy))]
@@ -41,7 +41,7 @@ pub struct PropInstance {
     pub(crate) scale: f32,
 }
 
-/// Dynamic knockable street prop (fire hydrant, traffic cone, crate) that reacts to vehicle impact.
+/// Dynamic knockable or explosive street prop (hydrant, cone, bollard, fuel barrel, bench).
 #[derive(Clone, Copy, CustomDebug, Getter, Setter)]
 pub struct StreetProp {
     #[get(type(copy))]
@@ -58,6 +58,57 @@ pub struct StreetProp {
     pub(crate) color: [f32; 4],
     #[get(type(copy))]
     pub(crate) knocked: bool,
+    #[get(type(copy))]
+    pub(crate) kind: StreetPropKind,
+    #[get(type(copy))]
+    pub(crate) exploded: bool,
+}
+
+/// Collectible floating open-world supply pickup with timed respawn.
+#[derive(Clone, Copy, CustomDebug, Data, New)]
+pub struct WorldPickup {
+    #[get(type(copy))]
+    pub(crate) pos: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) kind: PickupKind,
+    #[get(type(copy))]
+    pub(crate) respawn_timer: f32,
+    #[get(type(copy))]
+    pub(crate) active: bool,
+}
+
+/// Placed intersection traffic signal node carrying world orientation and green-axis phase.
+#[derive(Clone, Copy, CustomDebug, Getter, New)]
+pub struct TrafficSignalNode {
+    #[get(type(copy))]
+    pub(crate) pos: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) yaw: f32,
+    #[get(type(copy))]
+    pub(crate) axis_x_green_phase: bool,
+}
+
+/// Iconic named Vice Coast landmark for exploration, HUD navigation, and trainer fast-travel.
+#[derive(Clone, Copy, CustomDebug, Getter, New)]
+pub struct Landmark {
+    #[get(type(copy))]
+    pub(crate) name: &'static str,
+    #[get(type(copy))]
+    pub(crate) district: District,
+    #[get(type(copy))]
+    pub(crate) pos: [f32; 3],
+}
+
+/// Spatial chunk partition cell (`192m x 192m`) indexing static buildings, props, and point lights.
+#[derive(Clone, CustomDebug, Getter)]
+pub struct CityChunk {
+    #[get(type(copy))]
+    pub(crate) bounds_min: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) bounds_max: [f32; 3],
+    pub(crate) building_indices: Vec<usize>,
+    pub(crate) prop_indices: Vec<usize>,
+    pub(crate) light_indices: Vec<usize>,
 }
 
 /// Solid axis-aligned building collider used for player, vehicle, and ballistic collision.
@@ -108,7 +159,7 @@ pub struct StuntRampZone {
     pub(crate) name: &'static str,
 }
 
-/// Static city point light emitter (street lamp or neon sign) culled per frame into GPU lights.
+/// Static city point light emitter (street lamp, lighthouse beacon, or neon sign) culled per frame into GPU lights.
 #[derive(Clone, Copy, CustomDebug, Getter, New)]
 pub struct StreetLightNode {
     #[get(type(copy))]
@@ -123,13 +174,16 @@ pub struct StreetLightNode {
     pub(crate) night_only: bool,
 }
 
-/// Complete procedural 2048m x 2048m Vice Coast open-world metropolis dataset with spatial collision grid.
+/// Complete procedural 3072m x 3072m Vice Coast open-world metropolis dataset with spatial collision and render chunk grids.
 #[derive(Clone, CustomDebug, Getter)]
 pub struct CityWorld {
     pub(crate) static_boxes: Vec<StaticCityBox>,
     pub(crate) buildings: Vec<BuildingInstance>,
     pub(crate) props: Vec<PropInstance>,
     pub(crate) initial_street_props: Vec<StreetProp>,
+    pub(crate) initial_pickups: Vec<WorldPickup>,
+    pub(crate) traffic_signals: Vec<TrafficSignalNode>,
+    pub(crate) chunks: Vec<CityChunk>,
     pub(crate) colliders: Vec<BuildingCollider>,
     pub(crate) collider_grid: Vec<Vec<usize>>,
     pub(crate) road_lanes: Vec<RoadLane>,

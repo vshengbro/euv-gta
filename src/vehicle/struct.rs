@@ -15,6 +15,21 @@ pub struct DriveInput {
     pub(crate) ascend: f32,
 }
 
+/// Simulation options passed into [`VehicleSystem::step_all_with_config`].
+#[derive(Clone, Copy, CustomDebug, Data, New)]
+pub struct VehicleStepConfig {
+    #[get(type(copy))]
+    pub(crate) sim_time: f32,
+    #[get(type(copy))]
+    pub(crate) gravity_scale: f32,
+    #[get(type(copy))]
+    pub(crate) player_indestructible: bool,
+    #[get(type(copy))]
+    pub(crate) active_idx: Option<usize>,
+    #[get(type(copy))]
+    pub(crate) wanted_stars: u8,
+}
+
 /// Significant gameplay events emitted during a vehicle physics tick.
 #[derive(Clone, Copy, CustomDebug, Data, Default)]
 pub struct VehicleStepEvents {

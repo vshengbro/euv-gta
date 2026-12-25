@@ -1,8 +1,30 @@
 use super::*;
 
+/// Inherent implementation of [`InstanceBatchKey`].
+impl InstanceBatchKey {
+    /// Computes a deterministic 64-bit GPU state sort key grouping opaque before alpha-blended draws.
+    ///
+    /// # Returns
+    ///
+    /// - `u64` - Deterministic batch sort key.
+    pub(crate) fn sort_key(self) -> u64 {
+        let alpha_bit: u64 = if self.get_translucent() {
+            1_u64 << 60
+        } else {
+            0
+        };
+        let pso_bits: u64 = (self.get_pso_variant() as u64) << 56;
+        let mat_bits: u64 = (self.get_material_index() as u64) << 28;
+        let mesh_bits: u64 = (self.get_base_vertex() as u64) & 0x0FFF_FFFF;
+        let hi_bits: u64 = alpha_bit | pso_bits;
+        let lo_bits: u64 = mat_bits | mesh_bits;
+        hi_bits | lo_bits
+    }
+}
+
 /// Inherent implementation of [`GpuCityRenderer`].
 impl GpuCityRenderer {
-    /// Synthesizes all 24 512x512 seamless PBR materials and loads all 23 Blender 5.3.0 GLB assets.
+    /// Synthesizes all 24 512x512 seamless PBR materials and loads all 27 Blender 5.3.0 GLB + 5 procedural assets.
     ///
     /// # Arguments
     ///
@@ -32,70 +54,116 @@ impl GpuCityRenderer {
             pending_mip_uploads,
             prev_view_proj: identity_mat4(),
             last_view_proj: identity_mat4(),
-            color_cache: HashMap::with_capacity(64),
+            color_cache: HashMap::with_capacity(96),
+            inst_buckets: HashMap::with_capacity(128),
+            inst_key_order: Vec::with_capacity(128),
             cached_lights: Vec::with_capacity(MAX_GPU_LOCAL_LIGHTS),
             cached_lights_eye: [0.0; 3],
             cached_lights_night: false,
             cached_lights_valid: false,
             light_refresh_cd: 0,
+            materials_revision: 1,
+            lights_revision: 1,
         }
     }
 
-    /// Emits a prototype mesh instance using its baked sub-mesh material slices.
+    /// Queues a prototype mesh instance into instancing buckets so identical mesh slices merge into one GPU draw batch.
     ///
     /// # Arguments
     ///
     /// - `MeshAssetId` - Resident mesh prototype.
     /// - `[f32; 16]` - Column-major 4x4 world transform.
-    /// - `&mut Vec<GpuPbrInstance3D>` - Frame instance list.
-    /// - `&mut Vec<GpuPbrDrawBatch>` - Frame draw batch list.
+    /// - `u8` - Geometric LOD tier (`0..=2`).
+    /// - `&mut HashMap<InstanceBatchKey, Vec<GpuPbrInstance3D>>` - Frame instancing buckets.
     /// - `&mut usize` - Running triangle count accumulator.
-    fn emit_prototype(
+    fn queue_prototype(
         &self,
         id: MeshAssetId,
         model: [f32; 16],
-        instances: &mut Vec<GpuPbrInstance3D>,
-        batches: &mut Vec<GpuPbrDrawBatch>,
+        lod_level: u8,
+        buckets: &mut HashMap<InstanceBatchKey, Vec<GpuPbrInstance3D>>,
         tri_count: &mut usize,
     ) {
         let proto: &MeshPrototype = self.get_assets().prototype(id);
         let bmin: [f32; 3] = proto.get_bounds_min();
         let bext: [f32; 3] = proto.get_bounds_extent();
-        let inst_idx: u32 = instances.len() as u32;
-        instances.push(GpuPbrInstance3D::new(
+        let inst: GpuPbrInstance3D = GpuPbrInstance3D::new(
             model,
             [bmin[0], bmin[1], bmin[2], 0.0],
             [bext[0], bext[1], bext[2], 0.0],
-            [0, 0, 0, 0],
-        ));
+            [0, 0, u32::from(lod_level), 0],
+        );
         *tri_count += proto.get_triangle_count();
         for slice in proto.get_slices() {
-            let mut b: GpuPbrDrawBatch = GpuPbrDrawBatch::default();
-            b.set_index_start(slice.get_index_start());
-            b.set_index_count(slice.get_index_count());
-            b.set_base_vertex(slice.get_base_vertex());
-            b.set_instance_start(inst_idx);
-            b.set_instance_count(1);
-            b.set_material_index(slice.get_material_index());
-            let pso: u8 = if slice.get_is_translucent() {
+            let translucent: bool = slice.get_is_translucent();
+            let pso: u8 = if translucent {
                 PBR_PSO_VARIANT_ALPHA_BLEND
             } else {
                 PBR_PSO_VARIANT_OPAQUE
             };
-            b.set_pso_variant(pso);
-            b.set_sort_key(if slice.get_is_translucent() {
-                (1_u64 << 60) | slice.get_material_index() as u64
+            let key: InstanceBatchKey = InstanceBatchKey::new(
+                slice.get_base_vertex(),
+                slice.get_index_start(),
+                slice.get_index_count(),
+                slice.get_material_index(),
+                pso,
+                lod_level,
+                translucent,
+            );
+            buckets.entry(key).or_default().push(inst);
+        }
+    }
+
+    /// Queues a colored unit box instance into the instancing bucket for its material index.
+    ///
+    /// # Arguments
+    ///
+    /// - `[f32; 16]` - World transform matrix.
+    /// - `u32` - Material index.
+    /// - `bool` - Whether alpha-blended translucency sorting is required.
+    /// - `&mut HashMap<InstanceBatchKey, Vec<GpuPbrInstance3D>>` - Frame instancing buckets.
+    /// - `&mut usize` - Running triangle count accumulator.
+    fn queue_box(
+        &self,
+        model: [f32; 16],
+        mat_idx: u32,
+        translucent: bool,
+        buckets: &mut HashMap<InstanceBatchKey, Vec<GpuPbrInstance3D>>,
+        tri_count: &mut usize,
+    ) {
+        let proto: &MeshPrototype = self.get_assets().prototype(MeshAssetId::UnitBox);
+        let bmin: [f32; 3] = proto.get_bounds_min();
+        let bext: [f32; 3] = proto.get_bounds_extent();
+        *tri_count += 12;
+        if let Some(slice) = proto.get_slices().first() {
+            let pso: u8 = if translucent {
+                PBR_PSO_VARIANT_ALPHA_BLEND
             } else {
-                slice.get_material_index() as u64
-            });
-            b.set_lod_level(0);
-            batches.push(b);
+                PBR_PSO_VARIANT_OPAQUE
+            };
+            let key: InstanceBatchKey = InstanceBatchKey::new(
+                slice.get_base_vertex(),
+                slice.get_index_start(),
+                slice.get_index_count(),
+                mat_idx,
+                pso,
+                0,
+                translucent,
+            );
+            let inst: GpuPbrInstance3D = GpuPbrInstance3D::new(
+                model,
+                [bmin[0], bmin[1], bmin[2], 0.0],
+                [bext[0], bext[1], bext[2], 0.0],
+                [0, 0, 0, 0],
+            );
+            buckets.entry(key).or_default().push(inst);
         }
     }
 
     /// Emits a prototype using the GPU skinning pipeline and an offset into the frame bone palette.
     ///
     /// # Arguments
+    ///
     /// - `MeshAssetId` - Resident skinned character prototype.
     /// - `[f32; 16]` - Character root transform.
     /// - `u32` - First bone matrix in the frame palette.
@@ -142,60 +210,7 @@ impl GpuCityRenderer {
         }
     }
 
-    /// Emits a colored unit box instance using a cached solid-color PBR material.
-    ///
-    /// # Arguments
-    ///
-    /// - `[f32; 16]` - World transform matrix.
-    /// - `u32` - Material index.
-    /// - `bool` - Whether alpha-blended translucency sorting is required.
-    /// - `&mut Vec<GpuPbrInstance3D>` - Frame instance list.
-    /// - `&mut Vec<GpuPbrDrawBatch>` - Frame draw batch list.
-    /// - `&mut usize` - Running triangle count accumulator.
-    fn emit_box(
-        &self,
-        model: [f32; 16],
-        mat_idx: u32,
-        translucent: bool,
-        instances: &mut Vec<GpuPbrInstance3D>,
-        batches: &mut Vec<GpuPbrDrawBatch>,
-        tri_count: &mut usize,
-    ) {
-        let proto: &MeshPrototype = self.get_assets().prototype(MeshAssetId::UnitBox);
-        let bmin: [f32; 3] = proto.get_bounds_min();
-        let bext: [f32; 3] = proto.get_bounds_extent();
-        let inst_idx: u32 = instances.len() as u32;
-        instances.push(GpuPbrInstance3D::new(
-            model,
-            [bmin[0], bmin[1], bmin[2], 0.0],
-            [bext[0], bext[1], bext[2], 0.0],
-            [0, 0, 0, 0],
-        ));
-        *tri_count += 12;
-        if let Some(slice) = proto.get_slices().first() {
-            let mut b: GpuPbrDrawBatch = GpuPbrDrawBatch::default();
-            b.set_index_start(slice.get_index_start());
-            b.set_index_count(slice.get_index_count());
-            b.set_base_vertex(slice.get_base_vertex());
-            b.set_instance_start(inst_idx);
-            b.set_instance_count(1);
-            b.set_material_index(mat_idx);
-            b.set_pso_variant(if translucent {
-                PBR_PSO_VARIANT_ALPHA_BLEND
-            } else {
-                PBR_PSO_VARIANT_OPAQUE
-            });
-            b.set_sort_key(if translucent {
-                (1_u64 << 60) | mat_idx as u64
-            } else {
-                mat_idx as u64
-            });
-            b.set_lod_level(0);
-            batches.push(b);
-        }
-    }
-
-    /// Resolves or inserts a deduplicated solid-color PBR material for dynamic props and VFX.
+    /// Resolves or inserts a deduplicated solid-color PBR material for dynamic props, vehicle lamps, and VFX.
     ///
     /// # Arguments
     ///
@@ -236,13 +251,13 @@ impl GpuCityRenderer {
         idx
     }
 
-    /// Submits a zero-copy 1:1 Retina hardware Metal PBR pass for the entire 3072m Vice Coast world.
+    /// Submits a zero-copy GPU-instanced, chunk-culled PBR pass for the entire 3072m Vice Coast world.
     ///
     /// # Arguments
     ///
     /// - `&mut GameRenderContext<'_>` - Active `euv` frame render context.
-    /// - `RenderWorldView<'_>` - Read-only references to city, vehicles, NPCs, combat, VFX, and street props.
-    /// - `CityRenderParams` - Frame viewport, camera, weather, time, and mission state.
+    /// - `RenderWorldView<'_>` - Read-only references to city, vehicles, NPCs, combat, VFX, props, and pickups.
+    /// - `CityRenderParams` - Frame viewport, camera, weather, time, quality preset, and photo-mode state.
     ///
     /// # Returns
     ///
@@ -263,13 +278,16 @@ impl GpuCityRenderer {
         let scale: f32 = ctx.scale_factor();
         let vp_w: f32 = params.get_vp_w();
         let vp_h: f32 = params.get_vp_h();
-        let (target_w, target_h): (u32, u32) = resolve_render_target_dims(vp_w, vp_h, scale);
+        let quality: GraphicsQuality = params.get_quality();
+        let (target_w, target_h): (u32, u32) =
+            resolve_render_target_dims(vp_w, vp_h, scale, quality);
         let aspect: f32 = (target_w as f32 / target_h.max(1) as f32).max(0.1);
         let view_proj: [f32; 16] = build_view_proj(
             eye,
             cam.get_forward(),
+            params.get_camera_roll(),
             aspect,
-            cam.get_fov_deg().clamp(55.0, 96.0).to_radians(),
+            cam.get_fov_deg().clamp(45.0, 110.0).to_radians(),
             RENDER_NEAR_PLANE,
             2400.0,
         );
@@ -282,6 +300,7 @@ impl GpuCityRenderer {
             params.get_weather(),
             params.get_lightning_flash(),
         );
+        let filter: PhotoFilter = params.get_photo_filter();
         let is_night: bool = !(0.24..=0.69).contains(&params.get_time_of_day());
         let ldx: f32 = eye[0] - self.get_cached_lights_eye()[0];
         let ldy: f32 = eye[1] - self.get_cached_lights_eye()[1];
@@ -298,24 +317,25 @@ impl GpuCityRenderer {
             || light_cd == 0;
         let is_mobile_vp: bool =
             cfg!(any(target_os = "ios", target_os = "android")) || vp_w.min(vp_h) < 600.0;
+        let light_cap: usize = if is_mobile_vp {
+            quality.max_local_lights().min(MOBILE_MAX_LOCAL_LIGHTS)
+        } else {
+            quality.max_local_lights()
+        };
         if refresh_lights {
-            let mut fresh_lights: Vec<GpuPackedLocalLight> = collect_city_local_lights(
-                city,
-                vehicles,
-                combat,
-                vfx,
+            let fresh_lights: Vec<GpuPackedLocalLight> = collect_city_local_lights(
+                world,
                 eye,
                 params.get_player_pos(),
                 params.get_time_of_day(),
+                light_cap,
             );
-            if is_mobile_vp && fresh_lights.len() > MOBILE_MAX_LOCAL_LIGHTS {
-                fresh_lights.truncate(MOBILE_MAX_LOCAL_LIGHTS);
-            }
             self.set_cached_lights(fresh_lights);
             self.set_cached_lights_eye(eye);
             self.set_cached_lights_night(is_night);
             self.set_cached_lights_valid(true);
             self.set_light_refresh_cd(LIGHT_REFRESH_INTERVAL);
+            self.set_lights_revision(self.get_lights_revision().wrapping_add(1));
         }
         let light_count: usize = self.get_cached_lights().len();
         let mut pbr: Box<GpuPbrScenePass> = GameRenderContext::take_recycled_pbr_scene_pass();
@@ -323,20 +343,30 @@ impl GpuCityRenderer {
         pbr.set_target_height(target_h);
         pbr.set_view_proj(view_proj);
         pbr.set_prev_view_proj(prev_vp);
-        pbr.set_camera_pos_exposure([eye[0], eye[1], eye[2], atmo.get_exposure()]);
+        pbr.set_camera_pos_exposure([
+            eye[0],
+            eye[1],
+            eye[2],
+            atmo.get_exposure() * filter.exposure_scale(),
+        ]);
         let sun_dir: [f32; 3] = atmo.get_sun_dir();
         pbr.set_sun_dir_fog([sun_dir[0], sun_dir[1], sun_dir[2], atmo.get_fog_density()]);
-        let sun_col: [f32; 3] = atmo.get_sun_color();
+        let sun_col: [f32; 3] = filter.grade_rgb(atmo.get_sun_color());
         pbr.set_sun_color_ambient([
             sun_col[0],
             sun_col[1],
             sun_col[2],
             atmo.get_ambient_strength(),
         ]);
-        let sky_h: [f32; 3] = atmo.get_sky_horizon();
-        pbr.set_sky_horizon_tod([sky_h[0], sky_h[1], sky_h[2], params.get_time_of_day()]);
-        let sky_z: [f32; 3] = atmo.get_sky_zenith();
-        pbr.set_sky_zenith_agx([sky_z[0], sky_z[1], sky_z[2], 1.0]);
+        let sky_h: [f32; 3] = filter.grade_rgb(atmo.get_sky_horizon());
+        pbr.set_sky_horizon_tod([sky_h[0], sky_h[1], sky_h[2], atmo.get_shader_tod()]);
+        let sky_z: [f32; 3] = filter.grade_rgb(atmo.get_sky_zenith());
+        pbr.set_sky_zenith_agx([
+            sky_z[0],
+            sky_z[1],
+            sky_z[2],
+            params.get_tonemap().agx_uniform_flag(),
+        ]);
         pbr.set_ibl_sh(atmo.get_ibl_sh());
         pbr.get_mut_local_lights().clear();
         pbr.get_mut_local_lights()
@@ -373,6 +403,13 @@ impl GpuCityRenderer {
         }
         let mut color_cache: HashMap<(u8, u8, u8, u8), u32> = take(self.get_mut_color_cache());
         color_cache.clear();
+        let mut inst_buckets: HashMap<InstanceBatchKey, Vec<GpuPbrInstance3D>> =
+            take(self.get_mut_inst_buckets());
+        for bucket in inst_buckets.values_mut() {
+            bucket.clear();
+        }
+        let mut key_order: Vec<InstanceBatchKey> = take(self.get_mut_inst_key_order());
+        key_order.clear();
         let mut frame_instances: Vec<GpuPbrInstance3D> = take(pbr.get_mut_instances());
         frame_instances.clear();
         let mut frame_batches: Vec<GpuPbrDrawBatch> = take(pbr.get_mut_draw_batches());
@@ -409,126 +446,210 @@ impl GpuCityRenderer {
             b.set_lod_level(0);
             frame_batches.push(b);
         }
-        let bldg_cull: f32 = if is_mobile_vp {
+        let dist_scale: f32 = quality.draw_distance_scale();
+        let bldg_cull: f32 = (if is_mobile_vp {
             MOBILE_BLDG_CULL_DIST
         } else {
             BLDG_CULL_DIST
-        };
-        let bldg_cull_sq: f32 = bldg_cull * bldg_cull;
-        for bldg in city.get_buildings() {
-            let bp: [f32; 3] = bldg.get_pos();
-            let d2: f32 = (bp[0] - eye[0]).powi(2) + (bp[2] - eye[2]).powi(2);
-            if d2 > bldg_cull_sq {
-                continue;
-            }
-            let bs: [f32; 3] = bldg.get_scale();
-            let radius: f32 = (bs[0].max(bs[2]) * 24.0 + bs[1] * 26.0).max(32.0);
-            let center: [f32; 3] = [bp[0], bp[1] + bs[1] * 14.0, bp[2]];
-            if !sphere_in_frustum(center, radius, &planes) {
-                continue;
-            }
-            let model: [f32; 16] = trs_mat4(bp, bldg.get_yaw(), bs);
-            self.emit_prototype(
-                bldg.get_mesh(),
-                model,
-                &mut frame_instances,
-                &mut frame_batches,
-                &mut tri_count,
-            );
-        }
-        let prop_cull: f32 = if is_mobile_vp {
+        }) * dist_scale;
+        let prop_cull: f32 = (if is_mobile_vp {
             MOBILE_PROP_CULL_DIST
         } else {
             PROP_CULL_DIST
-        };
+        }) * dist_scale;
+        let bldg_cull_sq: f32 = bldg_cull * bldg_cull;
         let prop_cull_sq: f32 = prop_cull * prop_cull;
-        for prop in city.get_props() {
-            let pp: [f32; 3] = prop.get_pos();
-            let d2: f32 = (pp[0] - eye[0]).powi(2) + (pp[2] - eye[2]).powi(2);
-            if d2 > prop_cull_sq {
-                continue;
+        let (cx0, cx1, cz0, cz1): (usize, usize, usize, usize) =
+            city.query_chunks_in_radius(eye[0], eye[2], bldg_cull);
+        let buildings_slice: &[BuildingInstance] = city.get_buildings().as_slice();
+        let props_slice: &[PropInstance] = city.get_props().as_slice();
+        for cz in cz0..=cz1 {
+            for cx in cx0..=cx1 {
+                let Some(chunk) = city.chunk_at(cx, cz) else {
+                    continue;
+                };
+                if !aabb_in_frustum(chunk.get_bounds_min(), chunk.get_bounds_max(), &planes) {
+                    continue;
+                }
+                for &bi in chunk.get_building_indices() {
+                    let bldg: BuildingInstance = buildings_slice[bi];
+                    let bp: [f32; 3] = bldg.get_pos();
+                    let d2: f32 = (bp[0] - eye[0]).powi(2) + (bp[2] - eye[2]).powi(2);
+                    if d2 > bldg_cull_sq {
+                        continue;
+                    }
+                    let bs: [f32; 3] = bldg.get_scale();
+                    let radius: f32 = (bs[0].max(bs[2]) * 0.85 + bs[1] * 0.65).max(32.0);
+                    let center: [f32; 3] = [bp[0], bp[1] + bs[1] * 0.5, bp[2]];
+                    if !sphere_in_frustum(center, radius, &planes) {
+                        continue;
+                    }
+                    let lod: u8 = if d2 > 420.0 * 420.0 { 1 } else { 0 };
+                    let model: [f32; 16] = trs_mat4(bp, bldg.get_yaw(), bs);
+                    self.queue_prototype(
+                        bldg.get_mesh(),
+                        model,
+                        lod,
+                        &mut inst_buckets,
+                        &mut tri_count,
+                    );
+                }
+                for &pi in chunk.get_prop_indices() {
+                    let prop: PropInstance = props_slice[pi];
+                    let pp: [f32; 3] = prop.get_pos();
+                    let d2: f32 = (pp[0] - eye[0]).powi(2) + (pp[2] - eye[2]).powi(2);
+                    if d2 > prop_cull_sq {
+                        continue;
+                    }
+                    let ps: f32 = prop.get_scale();
+                    if !sphere_in_frustum([pp[0], pp[1] + 5.0 * ps, pp[2]], 12.0 * ps, &planes) {
+                        continue;
+                    }
+                    let model: [f32; 16] = trs_mat4(pp, prop.get_yaw(), [ps; 3]);
+                    self.queue_prototype(
+                        prop.get_mesh(),
+                        model,
+                        0,
+                        &mut inst_buckets,
+                        &mut tri_count,
+                    );
+                }
             }
-            let ps: f32 = prop.get_scale();
-            if !sphere_in_frustum([pp[0], pp[1] + 5.0 * ps, pp[2]], 12.0 * ps, &planes) {
-                continue;
-            }
-            let model: [f32; 16] = trs_mat4(pp, prop.get_yaw(), [ps; 3]);
-            self.emit_prototype(
-                prop.get_mesh(),
-                model,
-                &mut frame_instances,
-                &mut frame_batches,
-                &mut tri_count,
-            );
         }
-        let sp_cull: f32 = if is_mobile_vp {
+        let sig_green_mat: u32 = Self::resolve_color_mat(
+            &mut frame_materials,
+            &mut color_cache,
+            [0.12, 0.98, 0.34],
+            3.2,
+        );
+        let sig_red_mat: u32 = Self::resolve_color_mat(
+            &mut frame_materials,
+            &mut color_cache,
+            [1.0, 0.14, 0.14],
+            3.2,
+        );
+        for sig in city.get_traffic_signals() {
+            let sp: [f32; 3] = sig.get_pos();
+            let d2: f32 = (sp[0] - eye[0]).powi(2) + (sp[2] - eye[2]).powi(2);
+            if d2 > prop_cull_sq || !sphere_in_frustum([sp[0], sp[1] + 5.4, sp[2]], 6.5, &planes) {
+                continue;
+            }
+            let green: bool =
+                CityWorld::is_green_for_axis(params.get_anim_time(), sig.get_axis_x_green_phase());
+            let bulb_mat: u32 = if green { sig_green_mat } else { sig_red_mat };
+            let sy: f32 = sig.get_yaw().sin();
+            let cy: f32 = sig.get_yaw().cos();
+            let bx: f32 = sp[0] + cy * 3.5;
+            let bz: f32 = sp[2] - sy * 3.5;
+            let bm: [f32; 16] = trs_mat4([bx, sp[1] + 5.38, bz], sig.get_yaw(), [0.42, 0.42, 0.42]);
+            self.queue_box(bm, bulb_mat, false, &mut inst_buckets, &mut tri_count);
+        }
+        let sp_cull: f32 = (if is_mobile_vp {
             MOBILE_STREET_PROP_CULL_DIST
         } else {
             STREET_PROP_CULL_DIST
-        };
+        }) * dist_scale;
         let sp_cull_sq: f32 = sp_cull * sp_cull;
         for sp in world.get_street_props() {
+            if sp.get_exploded() {
+                continue;
+            }
             let p: [f32; 3] = sp.get_pos();
             let d2: f32 = (p[0] - eye[0]).powi(2) + (p[2] - eye[2]).powi(2);
             if d2 > sp_cull_sq || !sphere_in_frustum(p, 6.0, &planes) {
                 continue;
             }
-            let col: [f32; 4] = sp.get_color();
-            let mat: u32 = Self::resolve_color_mat(
-                &mut frame_materials,
-                &mut color_cache,
-                [col[0], col[1], col[2]],
-                0.0,
-            );
-            let s: [f32; 3] = sp.get_scale();
-            let m: [f32; 16] = yaw_pitch_roll_mat4(p, sp.get_rot_y(), sp.get_tilt(), 0.0, 1.0);
-            let sm: [f32; 16] = mat4_mul(m, trs_mat4([0.0; 3], 0.0, s));
-            self.emit_box(
-                sm,
-                mat,
-                false,
-                &mut frame_instances,
-                &mut frame_batches,
+            if sp.get_kind() == StreetPropKind::FuelBarrel {
+                let m: [f32; 16] = yaw_pitch_roll_mat4(p, sp.get_rot_y(), sp.get_tilt(), 0.0, 1.0);
+                self.queue_prototype(
+                    MeshAssetId::FuelBarrel,
+                    m,
+                    0,
+                    &mut inst_buckets,
+                    &mut tri_count,
+                );
+            } else {
+                let col: [f32; 4] = sp.get_color();
+                let mat: u32 = Self::resolve_color_mat(
+                    &mut frame_materials,
+                    &mut color_cache,
+                    [col[0], col[1], col[2]],
+                    0.0,
+                );
+                let s: [f32; 3] = sp.get_scale();
+                let m: [f32; 16] = yaw_pitch_roll_mat4(p, sp.get_rot_y(), sp.get_tilt(), 0.0, 1.0);
+                let sm: [f32; 16] = mat4_mul(m, trs_mat4([0.0; 3], 0.0, s));
+                self.queue_box(sm, mat, false, &mut inst_buckets, &mut tri_count);
+            }
+        }
+        let bob_t: f32 = params.get_anim_time();
+        for pickup in world.get_pickups() {
+            if !pickup.get_active() {
+                continue;
+            }
+            let pp: [f32; 3] = pickup.get_pos();
+            let d2: f32 = (pp[0] - eye[0]).powi(2) + (pp[2] - eye[2]).powi(2);
+            if d2 > sp_cull_sq || !sphere_in_frustum(pp, 3.0, &planes) {
+                continue;
+            }
+            let hover_y: f32 = pp[1] + 0.85 + (bob_t * 3.0 + pp[0] * 0.1).sin() * 0.22;
+            let crate_m: [f32; 16] = trs_mat4([pp[0], hover_y, pp[2]], bob_t * 1.9, [0.78; 3]);
+            self.queue_prototype(
+                MeshAssetId::PickupCrate,
+                crate_m,
+                0,
+                &mut inst_buckets,
                 &mut tri_count,
             );
+            let ring_rgb: [f32; 3] = match pickup.get_kind() {
+                PickupKind::Health => [0.16, 0.96, 0.42],
+                PickupKind::Armor => [0.22, 0.66, 1.0],
+                PickupKind::Cash => [1.0, 0.84, 0.18],
+                PickupKind::Nitro => [0.14, 0.92, 1.0],
+            };
+            let ring_mat: u32 =
+                Self::resolve_color_mat(&mut frame_materials, &mut color_cache, ring_rgb, 2.8);
+            let ring_m: [f32; 16] =
+                trs_mat4([pp[0], pp[1] + 0.12, pp[2]], -bob_t, [1.25, 0.08, 1.25]);
+            self.queue_box(ring_m, ring_mat, false, &mut inst_buckets, &mut tri_count);
         }
-        let veh_cull: f32 = if is_mobile_vp {
+        let veh_cull: f32 = (if is_mobile_vp {
             MOBILE_VEHICLE_CULL_DIST
         } else {
             VEHICLE_CULL_DIST
-        };
-        let veh_wheel_lod: f32 = if is_mobile_vp {
+        }) * dist_scale;
+        let veh_wheel_lod: f32 = (if is_mobile_vp {
             MOBILE_VEHICLE_WHEEL_LOD_DIST
         } else {
             VEHICLE_WHEEL_LOD_DIST
-        };
+        }) * dist_scale;
         let veh_cull_sq: f32 = veh_cull * veh_cull;
         let veh_wheel_lod_sq: f32 = veh_wheel_lod * veh_wheel_lod;
+        let headlamps_on: bool = is_night || params.get_weather().is_raining();
         for v in vehicles.get_vehicles() {
             let vp: [f32; 3] = v.get_pos();
             let d2: f32 = (vp[0] - eye[0]).powi(2) + (vp[2] - eye[2]).powi(2);
-            if d2 > veh_cull_sq || !sphere_in_frustum([vp[0], vp[1] + 1.2, vp[2]], 7.0, &planes) {
+            if d2 > veh_cull_sq || !sphere_in_frustum([vp[0], vp[1] + 1.2, vp[2]], 7.5, &planes) {
                 continue;
             }
-            self.emit_vehicle(
-                (v, d2 <= veh_wheel_lod_sq),
+            self.queue_vehicle(
+                (v, d2 <= veh_wheel_lod_sq, headlamps_on),
                 &mut frame_materials,
                 &mut color_cache,
-                &mut frame_instances,
-                &mut frame_batches,
+                &mut inst_buckets,
                 &mut tri_count,
             );
         }
-        let npc_cull: f32 = if is_mobile_vp {
+        let npc_cull: f32 = (if is_mobile_vp {
             MOBILE_NPC_CULL_DIST
         } else {
             NPC_CULL_DIST
-        };
-        let npc_rig_lod: f32 = if is_mobile_vp {
+        }) * dist_scale;
+        let npc_rig_lod: f32 = (if is_mobile_vp {
             MOBILE_NPC_CULL_DIST
         } else {
             NPC_FULL_RIG_LOD_DIST
-        };
+        }) * dist_scale;
         let npc_cull_sq: f32 = npc_cull * npc_cull;
         let npc_rig_lod_sq: f32 = npc_rig_lod * npc_rig_lod;
         for p in npcs.get_peds() {
@@ -541,8 +662,8 @@ impl GpuCityRenderer {
                 continue;
             }
             let char_mesh: MeshAssetId = match p.get_role() {
-                PedRole::Officer => MeshAssetId::CharPolice,
-                PedRole::BountyTarget => MeshAssetId::CharTrevor,
+                PedRole::Officer | PedRole::Swat => MeshAssetId::CharPolice,
+                PedRole::BountyTarget | PedRole::Raider => MeshAssetId::CharTrevor,
                 PedRole::Civilian => MeshAssetId::CharCivilian,
             };
             let ragdoll: bool = p.get_ragdoll_timer() > 0.0;
@@ -558,6 +679,7 @@ impl GpuCityRenderer {
                     (pp, [p.get_yaw(), p.get_walk_phase()]),
                     (p.get_role() != PedRole::Civilian, ragdoll),
                     &mut character_frame,
+                    &mut inst_buckets,
                 );
             } else {
                 let torso_m: [f32; 16] = yaw_pitch_roll_mat4(
@@ -567,13 +689,7 @@ impl GpuCityRenderer {
                     0.0,
                     1.0,
                 );
-                self.emit_prototype(
-                    char_mesh,
-                    torso_m,
-                    &mut frame_instances,
-                    &mut frame_batches,
-                    &mut tri_count,
-                );
+                self.queue_prototype(char_mesh, torso_m, 1, &mut inst_buckets, &mut tri_count);
             }
         }
         if params.get_draw_player_body() {
@@ -596,10 +712,15 @@ impl GpuCityRenderer {
                 ),
                 (true, false),
                 &mut character_frame,
+                &mut inst_buckets,
             );
         }
         for svc in city.get_services() {
             let sp: [f32; 3] = svc.get_pos();
+            let d2: f32 = (sp[0] - eye[0]).powi(2) + (sp[2] - eye[2]).powi(2);
+            if d2 > prop_cull_sq {
+                continue;
+            }
             let pulse: f32 = 1.0 + (params.get_anim_time() * 3.5).sin() * 0.18;
             let mat: u32 = MaterialId::NeonCyan.index() as u32;
             let ring: [f32; 16] = trs_mat4(
@@ -607,44 +728,32 @@ impl GpuCityRenderer {
                 params.get_anim_time(),
                 [2.4 * pulse, 0.14, 2.4 * pulse],
             );
-            self.emit_box(
-                ring,
-                mat,
-                false,
-                &mut frame_instances,
-                &mut frame_batches,
-                &mut tri_count,
-            );
+            self.queue_box(ring, mat, false, &mut inst_buckets, &mut tri_count);
         }
         if let Some(mission) = params.get_active_mission() {
             let tp: [f32; 3] = mission.get_target_pos();
             let beacon_mat: u32 = MaterialId::NeonPink.index() as u32;
             let beam: [f32; 16] = trs_mat4(
-                [tp[0], 22.0, tp[2]],
+                [tp[0], 24.0, tp[2]],
                 params.get_anim_time() * 1.5,
-                [2.0, 44.0, 2.0],
+                [2.0, 48.0, 2.0],
             );
-            self.emit_box(
-                beam,
-                beacon_mat,
-                false,
-                &mut frame_instances,
-                &mut frame_batches,
-                &mut tri_count,
+            self.queue_box(beam, beacon_mat, false, &mut inst_buckets, &mut tri_count);
+        }
+        if let Some(wp) = params.get_custom_waypoint() {
+            let wp_mat: u32 = MaterialId::NeonCyan.index() as u32;
+            let beam: [f32; 16] = trs_mat4(
+                [wp[0], 28.0, wp[1]],
+                -params.get_anim_time() * 1.3,
+                [1.4, 56.0, 1.4],
             );
+            self.queue_box(beam, wp_mat, false, &mut inst_buckets, &mut tri_count);
         }
         let proj_mat: u32 = MaterialId::NeonGold.index() as u32;
         for proj in combat.get_projectiles() {
             let sz: f32 = if proj.get_explosive() { 0.45 } else { 0.18 };
             let m: [f32; 16] = trs_mat4(proj.get_pos(), 0.0, [sz, sz, sz * 2.2]);
-            self.emit_box(
-                m,
-                proj_mat,
-                false,
-                &mut frame_instances,
-                &mut frame_batches,
-                &mut tri_count,
-            );
+            self.queue_box(m, proj_mat, false, &mut inst_buckets, &mut tri_count);
         }
         for pt in vfx.get_particles() {
             let frac: f32 = (1.0 - pt.get_age() / pt.get_lifetime().max(0.01)).clamp(0.0, 1.0);
@@ -656,14 +765,7 @@ impl GpuCityRenderer {
                 1.2 * frac,
             );
             let m: [f32; 16] = trs_mat4(pt.get_pos(), pt.get_age() * 3.0, [s, s, s]);
-            self.emit_box(
-                m,
-                pmat,
-                false,
-                &mut frame_instances,
-                &mut frame_batches,
-                &mut tri_count,
-            );
+            self.queue_box(m, pmat, false, &mut inst_buckets, &mut tri_count);
         }
         let rain_intensity: f32 = params.get_weather().rain_intensity();
         if rain_intensity > 0.05 {
@@ -673,7 +775,7 @@ impl GpuCityRenderer {
                 [0.72, 0.84, 0.96],
                 0.35,
             );
-            let count: usize = (rain_intensity * 90.0) as usize;
+            let count: usize = (rain_intensity * 90.0 * quality.rain_density_scale()) as usize;
             let t: f32 = params.get_anim_time();
             for i in 0..count {
                 let fi: f32 = i as f32;
@@ -682,20 +784,43 @@ impl GpuCityRenderer {
                 let fall: f32 = (t * 28.0 + fi * 3.9) % 24.0;
                 let ry: f32 = eye[1] + 16.0 - fall;
                 let rm: [f32; 16] = trs_mat4([rx, ry, rz], 0.0, [0.025, 0.95, 0.025]);
-                self.emit_box(
-                    rm,
-                    rain_mat,
-                    false,
-                    &mut frame_instances,
-                    &mut frame_batches,
-                    &mut tri_count,
-                );
+                self.queue_box(rm, rain_mat, false, &mut inst_buckets, &mut tri_count);
+            }
+        }
+        for (key, list) in &inst_buckets {
+            if !list.is_empty() {
+                key_order.push(*key);
+            }
+        }
+        key_order.sort_unstable_by_key(|k: &InstanceBatchKey| k.sort_key());
+        for key in &key_order {
+            if let Some(list) = inst_buckets.get(key) {
+                let inst_start: u32 = frame_instances.len() as u32;
+                let inst_count: u32 = list.len() as u32;
+                frame_instances.extend_from_slice(list);
+                let mut b: GpuPbrDrawBatch = GpuPbrDrawBatch::default();
+                b.set_base_vertex(key.get_base_vertex());
+                b.set_index_start(key.get_index_start());
+                b.set_index_count(key.get_index_count());
+                b.set_instance_start(inst_start);
+                b.set_instance_count(inst_count);
+                b.set_material_index(key.get_material_index());
+                b.set_pso_variant(key.get_pso_variant());
+                b.set_lod_level(key.get_lod_level());
+                b.set_sort_key(key.sort_key());
+                frame_batches.push(b);
             }
         }
         self.set_color_cache(color_cache);
+        self.set_inst_buckets(inst_buckets);
+        self.set_inst_key_order(key_order);
         frame_batches.sort_unstable_by_key(|b: &GpuPbrDrawBatch| b.get_sort_key());
         let batch_count: usize = frame_batches.len();
         let inst_count: usize = frame_instances.len();
+        self.set_materials_revision(self.get_materials_revision().wrapping_add(1));
+        pbr.set_materials_revision(self.get_materials_revision());
+        pbr.set_lights_revision(self.get_lights_revision());
+        pbr.set_tables_revision_valid(true);
         pbr.set_materials(frame_materials);
         pbr.set_instances(frame_instances);
         pbr.set_draw_batches(frame_batches);
@@ -708,58 +833,140 @@ impl GpuCityRenderer {
         RenderStats::new(tri_count, batch_count, inst_count, light_count)
     }
 
-    /// Emits a Blender 5.3.0 vehicle chassis, optional 4 spinning/steering alloy wheels (LOD), and lights/rotors.
+    /// Queues a multi-part vehicle chassis, 2/4/6 animated alloy wheels, headlights, brake/reverse lamps, and sirens/rotors.
     ///
     /// # Arguments
     ///
-    /// - `(&Vehicle, bool)` - Vehicle to draw and whether to emit its 4 alloy wheels.
+    /// - `(&Vehicle, bool, bool)` - Vehicle, whether to emit wheels (LOD), and whether night/rain headlamps are active.
     /// - `&mut Vec<GpuMaterialData3D>` - Frame material buffer.
     /// - `&mut HashMap<(u8, u8, u8, u8), u32>` - Color material cache.
-    /// - `&mut Vec<GpuPbrInstance3D>` - Frame instance list.
-    /// - `&mut Vec<GpuPbrDrawBatch>` - Frame draw batch list.
+    /// - `&mut HashMap<InstanceBatchKey, Vec<GpuPbrInstance3D>>` - Frame instancing buckets.
     /// - `&mut usize` - Running triangle count.
-    fn emit_vehicle(
+    fn queue_vehicle(
         &self,
-        spec: (&Vehicle, bool),
+        spec: (&Vehicle, bool, bool),
         materials: &mut Vec<GpuMaterialData3D>,
         cache: &mut HashMap<(u8, u8, u8, u8), u32>,
-        instances: &mut Vec<GpuPbrInstance3D>,
-        batches: &mut Vec<GpuPbrDrawBatch>,
+        buckets: &mut HashMap<InstanceBatchKey, Vec<GpuPbrInstance3D>>,
         tri_count: &mut usize,
     ) {
-        let (v, draw_wheels): (&Vehicle, bool) = spec;
+        let (v, draw_wheels, headlamps_on): (&Vehicle, bool, bool) = spec;
         let vp: [f32; 3] = v.get_pos();
+        let kind: VehicleKind = v.get_kind();
         let body_pos: [f32; 3] = [vp[0], vp[1] + v.get_suspension_offset(), vp[2]];
         let body_model: [f32; 16] =
             yaw_pitch_roll_mat4(body_pos, v.get_yaw(), v.get_pitch(), v.get_roll(), 1.0);
-        self.emit_prototype(
-            v.get_kind().prototype(),
-            body_model,
-            instances,
-            batches,
-            tri_count,
-        );
-        if draw_wheels && v.get_kind().has_wheels() {
+        self.queue_prototype(kind.prototype(), body_model, 0, buckets, tri_count);
+        if draw_wheels && kind.has_wheels() {
             let base_model: [f32; 16] =
                 yaw_pitch_roll_mat4(vp, v.get_yaw(), v.get_pitch(), v.get_roll(), 1.0);
-            let hubs: [[f32; 3]; 4] = v.get_kind().wheel_hubs();
-            let rad: f32 = v.get_kind().wheel_radius();
+            let hubs: &[[f32; 3]] = kind.wheel_hubs_slice();
+            let rad: f32 = kind.wheel_radius();
             let spin: f32 = v.get_wheel_spin();
             let steer: f32 = v.get_wheel_steer();
             for (wi, hub) in hubs.iter().enumerate() {
-                let st: f32 = if wi < 2 { steer } else { 0.0 };
+                let st: f32 = if kind.is_steered_wheel(wi) {
+                    steer
+                } else {
+                    0.0
+                };
                 let local_m: [f32; 16] = wheel_local_mat4(*hub, st, spin, rad);
                 let world_m: [f32; 16] = mat4_mul(base_model, local_m);
-                self.emit_prototype(
-                    MeshAssetId::AlloyWheel,
-                    world_m,
-                    instances,
-                    batches,
+                self.queue_prototype(MeshAssetId::AlloyWheel, world_m, 0, buckets, tri_count);
+            }
+        }
+        if !v.get_destroyed() && kind.has_wheels() && draw_wheels {
+            let (hx, hz): (f32, f32) = kind.half_extents();
+            let lamp_y: f32 = if kind.is_six_wheeler() { 1.12 } else { 0.72 };
+            let lamp_x: f32 = if kind.is_motorcycle() { 0.0 } else { hx * 0.62 };
+            if headlamps_on {
+                let head_mat: u32 =
+                    Self::resolve_color_mat(materials, cache, [1.0, 0.96, 0.82], 3.4);
+                let head_local_l: [f32; 16] =
+                    trs_mat4([-lamp_x, lamp_y, hz + 0.04], 0.0, [0.34, 0.14, 0.10]);
+                self.queue_box(
+                    mat4_mul(body_model, head_local_l),
+                    head_mat,
+                    false,
+                    buckets,
+                    tri_count,
+                );
+                if !kind.is_motorcycle() {
+                    let head_local_r: [f32; 16] =
+                        trs_mat4([lamp_x, lamp_y, hz + 0.04], 0.0, [0.34, 0.14, 0.10]);
+                    self.queue_box(
+                        mat4_mul(body_model, head_local_r),
+                        head_mat,
+                        false,
+                        buckets,
+                        tri_count,
+                    );
+                }
+            }
+            if headlamps_on || v.get_braking() {
+                let brake_em: f32 = if v.get_braking() { 3.9 } else { 1.4 };
+                let tail_mat: u32 =
+                    Self::resolve_color_mat(materials, cache, [1.0, 0.08, 0.10], brake_em);
+                let tail_local_l: [f32; 16] = trs_mat4(
+                    [-lamp_x, lamp_y + 0.06, -hz - 0.04],
+                    0.0,
+                    [0.36, 0.12, 0.09],
+                );
+                self.queue_box(
+                    mat4_mul(body_model, tail_local_l),
+                    tail_mat,
+                    false,
+                    buckets,
+                    tri_count,
+                );
+                if !kind.is_motorcycle() {
+                    let tail_local_r: [f32; 16] =
+                        trs_mat4([lamp_x, lamp_y + 0.06, -hz - 0.04], 0.0, [0.36, 0.12, 0.09]);
+                    self.queue_box(
+                        mat4_mul(body_model, tail_local_r),
+                        tail_mat,
+                        false,
+                        buckets,
+                        tri_count,
+                    );
+                }
+            }
+            if v.get_reversing() {
+                let rev_mat: u32 =
+                    Self::resolve_color_mat(materials, cache, [0.95, 0.98, 1.0], 3.2);
+                let rev_local: [f32; 16] =
+                    trs_mat4([0.0, lamp_y - 0.04, -hz - 0.05], 0.0, [0.42, 0.10, 0.08]);
+                self.queue_box(
+                    mat4_mul(body_model, rev_local),
+                    rev_mat,
+                    false,
+                    buckets,
+                    tri_count,
+                );
+            }
+            if headlamps_on
+                && matches!(
+                    kind,
+                    VehicleKind::Lambo | VehicleKind::Mustang | VehicleKind::Bike
+                )
+            {
+                let glow_mat: u32 = if kind == VehicleKind::Lambo {
+                    MaterialId::NeonPink.index() as u32
+                } else {
+                    MaterialId::NeonCyan.index() as u32
+                };
+                let under_local: [f32; 16] =
+                    trs_mat4([0.0, 0.14, 0.0], 0.0, [hx * 1.45, 0.05, hz * 1.35]);
+                self.queue_box(
+                    mat4_mul(body_model, under_local),
+                    glow_mat,
+                    false,
+                    buckets,
                     tri_count,
                 );
             }
         }
-        if v.get_kind() == VehicleKind::Police {
+        if kind == VehicleKind::Police {
             let flash_red: bool = v.get_siren_on() && v.get_siren_phase().sin() >= 0.0;
             let bar_col: [f32; 3] = if !v.get_siren_on() {
                 [0.2, 0.4, 0.8]
@@ -772,12 +979,12 @@ impl GpuCityRenderer {
                 materials,
                 cache,
                 bar_col,
-                if v.get_siren_on() { 3.2 } else { 0.2 },
+                if v.get_siren_on() { 3.4 } else { 0.2 },
             );
             let bar_m: [f32; 16] =
                 trs_mat4([vp[0], vp[1] + 1.58, vp[2]], v.get_yaw(), [1.1, 0.16, 0.28]);
-            self.emit_box(bar_m, bar_mat, false, instances, batches, tri_count);
-        } else if v.get_kind() == VehicleKind::Helicopter {
+            self.queue_box(bar_m, bar_mat, false, buckets, tri_count);
+        } else if kind == VehicleKind::Helicopter {
             let blade_mat: u32 = MaterialId::RubberTire.index() as u32;
             let mast_top: [f32; 3] = [vp[0], vp[1] + 2.92, vp[2]];
             for bi in 0..5_usize {
@@ -785,7 +992,7 @@ impl GpuCityRenderer {
                 let bx: f32 = mast_top[0] + ang.sin() * 2.65;
                 let bz: f32 = mast_top[2] + ang.cos() * 2.65;
                 let bm: [f32; 16] = trs_mat4([bx, mast_top[1], bz], ang, [0.22, 0.04, 5.2]);
-                self.emit_box(bm, blade_mat, false, instances, batches, tri_count);
+                self.queue_box(bm, blade_mat, false, buckets, tri_count);
             }
         }
         let _: u32 = ENTITY_MAT_INDEX;
@@ -795,16 +1002,18 @@ impl GpuCityRenderer {
     ///
     /// # Arguments
     ///
-    /// - `MeshAssetId` - Blender character torso prototype (`CharMichael`, `CharFranklin`, `CharTrevor`, `CharPolice`, `CharCivilian`).
+    /// - `MeshAssetId` - Blender character prototype (`CharMichael`, `CharFranklin`, `CharTrevor`, `CharPolice`, `CharCivilian`).
     /// - `([f32; 3], [f32; 2])` - `(foot_position, [yaw, walk_phase])`.
     /// - `(bool, bool)` - `(armed, ragdoll)` character combat and physics flags.
-    /// - `&mut CharacterFrameBuffers<'_>` - Frame-local instance, draw and skinning buffers.
+    /// - `&mut CharacterFrameBuffers<'_>` - Frame-local instance, draw, and skinning buffers.
+    /// - `&mut HashMap<InstanceBatchKey, Vec<GpuPbrInstance3D>>` - Frame instancing buckets for fallback/weapons.
     fn emit_blender_character(
         &self,
         char_mesh: MeshAssetId,
         pose: ([f32; 3], [f32; 2]),
         flags: (bool, bool),
         frame: &mut CharacterFrameBuffers<'_>,
+        buckets: &mut HashMap<InstanceBatchKey, Vec<GpuPbrInstance3D>>,
     ) {
         let (armed, ragdoll): (bool, bool) = flags;
         let (pos, anim): ([f32; 3], [f32; 2]) = pose;
@@ -818,23 +1027,11 @@ impl GpuCityRenderer {
             yaw_pitch_roll_mat4([pos[0], pos[1] + bob, pos[2]], yaw, pitch, roll, 1.0);
         let proto: &MeshPrototype = self.get_assets().prototype(char_mesh);
         let Some(rig) = proto.try_get_skeleton() else {
-            self.emit_prototype(
-                char_mesh,
-                root_m,
-                frame.instances,
-                frame.batches,
-                frame.tri_count,
-            );
+            self.queue_prototype(char_mesh, root_m, 0, buckets, frame.tri_count);
             return;
         };
         if frame.bone_matrices.len().saturating_add(rig.joint_count()) > SKIN_MAX_BONES {
-            self.emit_prototype(
-                char_mesh,
-                root_m,
-                frame.instances,
-                frame.batches,
-                frame.tri_count,
-            );
+            self.queue_prototype(char_mesh, root_m, 0, buckets, frame.tri_count);
             return;
         }
         let params: CharacterPoseParams = CharacterPoseParams::new(phase, 1.0, armed, ragdoll, 0.0);
@@ -857,12 +1054,11 @@ impl GpuCityRenderer {
         {
             let gun_local: [f32; 16] = trs_mat4([0.0, 0.0, 0.0], 0.0, [0.06, 0.09, 0.52]);
             let gun_world: [f32; 16] = mat4_mul(hand_m, gun_local);
-            self.emit_box(
+            self.queue_box(
                 gun_world,
                 MaterialId::ChromeAlloy.index() as u32,
                 false,
-                frame.instances,
-                frame.batches,
+                buckets,
                 frame.tri_count,
             );
         }

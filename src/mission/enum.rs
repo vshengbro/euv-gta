@@ -21,6 +21,8 @@ pub enum MissionKind {
     TaxiFare,
     /// Neutralize a pair of armed street fugitives on a Vice PD vigilante run.
     Vigilante,
+    /// High-intensity timed combat rampage neutralizing 8 Syndicate raiders.
+    Rampage,
 }
 
 /// Parsed slash command from the in-game `/` console.
@@ -44,6 +46,16 @@ pub enum SlashCommand {
     GiveWeapons,
     /// Launches the next Vice Coast mission immediately.
     StartMission,
+    /// Toggles invulnerable god mode.
+    ToggleGod,
+    /// Toggles interactive free-cam photo mode.
+    TogglePhoto,
+    /// Saves the current Vice Coast session to disk or browser storage.
+    SaveGame,
+    /// Loads the most recent Vice Coast save slot.
+    LoadGame,
+    /// Opens or toggles the interactive built-in Cheat Trainer panel.
+    OpenTrainer,
     /// Unrecognized command string.
     Unknown,
 }

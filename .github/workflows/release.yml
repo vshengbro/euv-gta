@@ -61,9 +61,46 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
+  verify:
+    needs: [setup]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUST_TEST_THREADS: '1'
+    steps:
+      - name: checkout euv-gta
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: euv-gta
+
+      - name: setup rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: rustfmt,clippy
+          targets: wasm32-unknown-unknown
+
+      - name: cache rust dependencies
+        uses: ./euv-gta/.github/actions/cache-cargo
+        with:
+          lane: release-verify
+          workspace: euv-gta
+
+      - name: run formatting, clippy, tests, wasm check, and stress gate
+        working-directory: euv-gta
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test -- --test-threads=1
+          cargo test --release stress_ -- --test-threads=1
+          RUSTFLAGS='-D warnings -C target-feature=+bulk-memory -C target-feature=+simd128 --cfg getrandom_backend="wasm_js"' \
+            cargo check --lib --target wasm32-unknown-unknown
+
   package-native:
     name: package-${{ matrix.platform }}-${{ matrix.arch }}
-    needs: [setup]
+    needs: [setup, verify]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -175,7 +212,7 @@ jobs:
           if-no-files-found: error
 
   package-macos:
-    needs: [setup]
+    needs: [setup, verify]
     runs-on: macos-latest
     timeout-minutes: 90
     env:
@@ -281,7 +318,7 @@ jobs:
           if-no-files-found: error
 
   package-web-wasm:
-    needs: [setup]
+    needs: [setup, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -432,7 +469,7 @@ jobs:
           if-no-files-found: error
 
   package-ios:
-    needs: [setup]
+    needs: [setup, verify]
     runs-on: macos-latest
     timeout-minutes: 90
     env:
@@ -549,7 +586,7 @@ jobs:
 
   package-android:
     name: package-android-${{ matrix.abi }}
-    needs: [setup]
+    needs: [setup, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -757,24 +794,24 @@ jobs:
           SRC_ASSET="euv-gta-${VERSION}.tar.gz"
           CHECKSUMS_ASSET="SHA256SUMS.txt"
           EXPECTED_ASSETS=(
+            "$WINDOWS_X86_64_SETUP_ASSET"
+            "$WINDOWS_ARM64_SETUP_ASSET"
+            "$WINDOWS_X86_64_ASSET"
+            "$WINDOWS_ARM64_ASSET"
+            "$MACOS_ARM64_DMG_ASSET"
+            "$MACOS_X86_64_DMG_ASSET"
+            "$MACOS_ARM64_ASSET"
+            "$MACOS_X86_64_ASSET"
+            "$LINUX_X86_64_DEB_ASSET"
+            "$LINUX_ARM64_DEB_ASSET"
+            "$LINUX_X86_64_ASSET"
+            "$LINUX_ARM64_ASSET"
             "$ANDROID_ARM64_ASSET"
             "$ANDROID_ARMV7_ASSET"
             "$ANDROID_X86_64_ASSET"
-            "$IOS_SIM_ARM64_ASSET"
             "$IOS_ARM64_ASSET"
+            "$IOS_SIM_ARM64_ASSET"
             "$IOS_SIM_X86_64_ASSET"
-            "$MACOS_ARM64_DMG_ASSET"
-            "$MACOS_X86_64_DMG_ASSET"
-            "$WINDOWS_X86_64_SETUP_ASSET"
-            "$WINDOWS_ARM64_SETUP_ASSET"
-            "$LINUX_X86_64_DEB_ASSET"
-            "$LINUX_ARM64_DEB_ASSET"
-            "$MACOS_ARM64_ASSET"
-            "$MACOS_X86_64_ASSET"
-            "$WINDOWS_X86_64_ASSET"
-            "$WINDOWS_ARM64_ASSET"
-            "$LINUX_X86_64_ASSET"
-            "$LINUX_ARM64_ASSET"
             "$WASM_ASSET"
             "$SRC_ASSET"
           )
@@ -797,24 +834,24 @@ jobs:
             printf '### Multi-Platform Installers & Client Packages\n\n'
             printf '| Platform | Architecture | Package | Download |\n'
             printf '| --- | --- | --- | --- |\n'
+            printf '| Windows Installer | `x86_64` | `%s` | [Download Setup EXE](%s/%s) |\n' "$WINDOWS_X86_64_SETUP_ASSET" "$BASE_URL" "$WINDOWS_X86_64_SETUP_ASSET"
+            printf '| Windows Installer | `aarch64` | `%s` | [Download Setup EXE](%s/%s) |\n' "$WINDOWS_ARM64_SETUP_ASSET" "$BASE_URL" "$WINDOWS_ARM64_SETUP_ASSET"
+            printf '| Windows Portable | `x86_64` | `%s` | [Download zip](%s/%s) |\n' "$WINDOWS_X86_64_ASSET" "$BASE_URL" "$WINDOWS_X86_64_ASSET"
+            printf '| Windows Portable | `aarch64` | `%s` | [Download zip](%s/%s) |\n' "$WINDOWS_ARM64_ASSET" "$BASE_URL" "$WINDOWS_ARM64_ASSET"
+            printf '| macOS Installer (Apple Silicon) | `arm64` | `%s` | [Download DMG](%s/%s) |\n' "$MACOS_ARM64_DMG_ASSET" "$BASE_URL" "$MACOS_ARM64_DMG_ASSET"
+            printf '| macOS Installer (Intel) | `x86_64` | `%s` | [Download DMG](%s/%s) |\n' "$MACOS_X86_64_DMG_ASSET" "$BASE_URL" "$MACOS_X86_64_DMG_ASSET"
+            printf '| macOS Portable (Apple Silicon) | `arm64` | `%s` | [Download tar.gz](%s/%s) |\n' "$MACOS_ARM64_ASSET" "$BASE_URL" "$MACOS_ARM64_ASSET"
+            printf '| macOS Portable (Intel) | `x86_64` | `%s` | [Download tar.gz](%s/%s) |\n' "$MACOS_X86_64_ASSET" "$BASE_URL" "$MACOS_X86_64_ASSET"
+            printf '| Linux Installer (Debian/Ubuntu) | `amd64` | `%s` | [Download DEB](%s/%s) |\n' "$LINUX_X86_64_DEB_ASSET" "$BASE_URL" "$LINUX_X86_64_DEB_ASSET"
+            printf '| Linux Installer (Debian/Ubuntu) | `arm64` | `%s` | [Download DEB](%s/%s) |\n' "$LINUX_ARM64_DEB_ASSET" "$BASE_URL" "$LINUX_ARM64_DEB_ASSET"
+            printf '| Linux Portable | `x86_64` | `%s` | [Download tar.gz](%s/%s) |\n' "$LINUX_X86_64_ASSET" "$BASE_URL" "$LINUX_X86_64_ASSET"
+            printf '| Linux Portable | `aarch64` | `%s` | [Download tar.gz](%s/%s) |\n' "$LINUX_ARM64_ASSET" "$BASE_URL" "$LINUX_ARM64_ASSET"
             printf '| Android | `arm64-v8a` | `%s` | [Download APK](%s/%s) |\n' "$ANDROID_ARM64_ASSET" "$BASE_URL" "$ANDROID_ARM64_ASSET"
             printf '| Android | `armeabi-v7a` | `%s` | [Download APK](%s/%s) |\n' "$ANDROID_ARMV7_ASSET" "$BASE_URL" "$ANDROID_ARMV7_ASSET"
             printf '| Android | `x86_64` | `%s` | [Download APK](%s/%s) |\n' "$ANDROID_X86_64_ASSET" "$BASE_URL" "$ANDROID_X86_64_ASSET"
-            printf '| iOS / iPadOS Simulator | `arm64` | `%s` | [Download .app Bundle](%s/%s) |\n' "$IOS_SIM_ARM64_ASSET" "$BASE_URL" "$IOS_SIM_ARM64_ASSET"
             printf '| iOS / iPadOS Device Library | `arm64` | `%s` | [Download Library](%s/%s) |\n' "$IOS_ARM64_ASSET" "$BASE_URL" "$IOS_ARM64_ASSET"
+            printf '| iOS / iPadOS Simulator | `arm64` | `%s` | [Download .app Bundle](%s/%s) |\n' "$IOS_SIM_ARM64_ASSET" "$BASE_URL" "$IOS_SIM_ARM64_ASSET"
             printf '| iOS / iPadOS Simulator Library | `x86_64` | `%s` | [Download Library](%s/%s) |\n' "$IOS_SIM_X86_64_ASSET" "$BASE_URL" "$IOS_SIM_X86_64_ASSET"
-            printf '| macOS Installer (Apple Silicon) | `arm64` | `%s` | [Download DMG](%s/%s) |\n' "$MACOS_ARM64_DMG_ASSET" "$BASE_URL" "$MACOS_ARM64_DMG_ASSET"
-            printf '| macOS Installer (Intel) | `x86_64` | `%s` | [Download DMG](%s/%s) |\n' "$MACOS_X86_64_DMG_ASSET" "$BASE_URL" "$MACOS_X86_64_DMG_ASSET"
-            printf '| Windows Installer | `x86_64` | `%s` | [Download Setup EXE](%s/%s) |\n' "$WINDOWS_X86_64_SETUP_ASSET" "$BASE_URL" "$WINDOWS_X86_64_SETUP_ASSET"
-            printf '| Windows Installer | `aarch64` | `%s` | [Download Setup EXE](%s/%s) |\n' "$WINDOWS_ARM64_SETUP_ASSET" "$BASE_URL" "$WINDOWS_ARM64_SETUP_ASSET"
-            printf '| Linux Installer (Debian/Ubuntu) | `amd64` | `%s` | [Download DEB](%s/%s) |\n' "$LINUX_X86_64_DEB_ASSET" "$BASE_URL" "$LINUX_X86_64_DEB_ASSET"
-            printf '| Linux Installer (Debian/Ubuntu) | `arm64` | `%s` | [Download DEB](%s/%s) |\n' "$LINUX_ARM64_DEB_ASSET" "$BASE_URL" "$LINUX_ARM64_DEB_ASSET"
-            printf '| macOS Portable (Apple Silicon) | `arm64` | `%s` | [Download tar.gz](%s/%s) |\n' "$MACOS_ARM64_ASSET" "$BASE_URL" "$MACOS_ARM64_ASSET"
-            printf '| macOS Portable (Intel) | `x86_64` | `%s` | [Download tar.gz](%s/%s) |\n' "$MACOS_X86_64_ASSET" "$BASE_URL" "$MACOS_X86_64_ASSET"
-            printf '| Windows Portable | `x86_64` | `%s` | [Download zip](%s/%s) |\n' "$WINDOWS_X86_64_ASSET" "$BASE_URL" "$WINDOWS_X86_64_ASSET"
-            printf '| Windows Portable | `aarch64` | `%s` | [Download zip](%s/%s) |\n' "$WINDOWS_ARM64_ASSET" "$BASE_URL" "$WINDOWS_ARM64_ASSET"
-            printf '| Linux Portable | `x86_64` | `%s` | [Download tar.gz](%s/%s) |\n' "$LINUX_X86_64_ASSET" "$BASE_URL" "$LINUX_X86_64_ASSET"
-            printf '| Linux Portable | `aarch64` | `%s` | [Download tar.gz](%s/%s) |\n' "$LINUX_ARM64_ASSET" "$BASE_URL" "$LINUX_ARM64_ASSET"
             printf '| WebAssembly | `wasm32` | `%s` | [Download Web WASM](%s/%s) |\n' "$WASM_ASSET" "$BASE_URL" "$WASM_ASSET"
             printf '| Source Archive | `src` | `%s` | [Download Source](%s/%s) |\n' "$SRC_ASSET" "$BASE_URL" "$SRC_ASSET"
             printf '| SHA-256 Checksums | `all` | `%s` | [Download SHA256SUMS](%s/%s) |\n' "$CHECKSUMS_ASSET" "$BASE_URL" "$CHECKSUMS_ASSET"

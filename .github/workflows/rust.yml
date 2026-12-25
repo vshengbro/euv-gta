@@ -1,0 +1,171 @@
+name: rust
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+env:
+  CARGO_INCREMENTAL: '0'
+  RUST_TEST_THREADS: '1'
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: checkout euv-gta
+        uses: actions/checkout@v4
+        with:
+          path: euv-gta
+
+      - name: setup rustfmt
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: rustfmt
+
+      - name: verify rust formatting
+        working-directory: euv-gta
+        run: cargo fmt --all -- --check
+
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: checkout euv-gta
+        uses: actions/checkout@v4
+        with:
+          path: euv-gta
+
+      - name: setup clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: clippy
+
+      - name: reuse cargo dependencies
+        uses: ./euv-gta/.github/actions/cache-cargo
+        with:
+          lane: ci-clippy
+          workspace: euv-gta
+
+      - name: run clippy with warnings denied
+        working-directory: euv-gta
+        run: cargo clippy --all-targets -- -D warnings
+
+  tests:
+    needs: [check, clippy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: checkout euv-gta
+        uses: actions/checkout@v4
+        with:
+          path: euv-gta
+
+      - name: setup rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: reuse cargo dependencies
+        uses: ./euv-gta/.github/actions/cache-cargo
+        with:
+          lane: ci-tests
+          workspace: euv-gta
+
+      - name: run unit tests and headless smoke
+        working-directory: euv-gta
+        run: |
+          set -euo pipefail
+          cargo test -- --test-threads=1
+          cargo run -- --headless
+          cargo run -- --headless --autoplay
+
+  wasm-check:
+    needs: [check, clippy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: checkout euv-gta
+        uses: actions/checkout@v4
+        with:
+          path: euv-gta
+
+      - name: setup rust webassembly target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+
+      - name: reuse cargo dependencies
+        uses: ./euv-gta/.github/actions/cache-cargo
+        with:
+          lane: ci-wasm
+          workspace: euv-gta
+
+      - name: check wasm32-unknown-unknown library with warnings denied
+        working-directory: euv-gta
+        run: |
+          set -euo pipefail
+          RUSTFLAGS='-D warnings -C target-feature=+bulk-memory -C target-feature=+simd128 --cfg getrandom_backend="wasm_js"' \
+            cargo check --lib --target wasm32-unknown-unknown
+
+  stress:
+    needs: [check, clippy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: checkout euv-gta
+        uses: actions/checkout@v4
+        with:
+          path: euv-gta
+
+      - name: setup rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: reuse cargo dependencies
+        uses: ./euv-gta/.github/actions/cache-cargo
+        with:
+          lane: ci-stress-release
+          workspace: euv-gta
+
+      - name: run release performance and stress benchmark gates
+        working-directory: euv-gta
+        run: |
+          set -euo pipefail
+          mkdir -p dist/stress
+          cargo test --release stress_ -- --test-threads=1 --nocapture | tee dist/stress/stress-report.txt
+
+      - name: upload stress benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: euv-gta-stress-report
+          path: euv-gta/dist/stress/stress-report.txt
+          if-no-files-found: error
+
+  build:
+    if: always()
+    needs: [tests, wasm-check, stress]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: verify all ci gates succeeded
+        run: |
+          set -euo pipefail
+          test "${{ needs.tests.result }}" = "success"
+          test "${{ needs.wasm-check.result }}" = "success"
+          test "${{ needs.stress.result }}" = "success"

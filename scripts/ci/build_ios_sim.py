@@ -188,6 +188,9 @@ crate-type = ["staticlib"]
 euv = {{ path = "{euv_escaped}" }}
 {args.package} = {{ path = "{app_escaped}" }}
 
+[patch.crates-io]
+euv = {{ path = "{euv_escaped}" }}
+
 [profile.dev]
 incremental = false
 

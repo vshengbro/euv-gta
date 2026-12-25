@@ -37,3 +37,31 @@ pub enum ServiceKind {
     /// Glowing mission start beacon.
     MissionStart,
 }
+
+/// Interactive knockable street prop archetype in Vice Coast.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum StreetPropKind {
+    /// Heavy harbor pier mooring bollard.
+    Bollard,
+    /// Pressurized red roadside fire hydrant that erupts in a water geyser when struck.
+    Hydrant,
+    /// High-visibility orange roadside traffic cone.
+    TrafficCone,
+    /// Explosive industrial hazard fuel barrel that detonates on impact or gunfire.
+    FuelBarrel,
+    /// Park or boulevard seating bench.
+    Bench,
+}
+
+/// Collectible open-world floating supply crate archetype.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum PickupKind {
+    /// Restores player health.
+    Health,
+    /// Replenishes player body armor.
+    Armor,
+    /// Grants bonus Vice Coast cash.
+    Cash,
+    /// Refills vehicle nitrous boost reserve.
+    Nitro,
+}

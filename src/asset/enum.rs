@@ -58,4 +58,14 @@ pub enum MeshAssetId {
     CharLegThigh = 26,
     /// Blender 5.3.0 modeled anatomical calf, ankle, and leather boot with knee ball joint.
     CharLegShin = 27,
+    /// Multi-part procedural sculpted sport motorcycle chassis (`+Z` forward, 2-wheel).
+    SportBike = 28,
+    /// Multi-part procedural armored heavy hauler truck chassis (`+Z` forward, 6-wheel).
+    HeavyTruck = 29,
+    /// Multi-part procedural cantilevered intersection traffic signal gantry.
+    TrafficLight = 30,
+    /// Multi-part procedural explosive industrial fuel barrel with hazard rings.
+    FuelBarrel = 31,
+    /// Multi-part procedural floating glowing world pickup crate.
+    PickupCrate = 32,
 }

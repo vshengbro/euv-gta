@@ -1,6 +1,6 @@
 use super::*;
 
-/// Immutable per-frame HUD and menu snapshot rendered over the 3D Metal PBR viewport.
+/// Immutable per-frame HUD and menu snapshot rendered over the 3D PBR viewport.
 #[derive(Clone, CustomDebug, Getter)]
 pub struct HudSnapshot {
     #[get(type(copy))]
@@ -34,22 +34,56 @@ pub struct HudSnapshot {
     #[get(type(copy))]
     pub(crate) district_name: &'static str,
     #[get(type(copy))]
+    pub(crate) radio_station_name: &'static str,
+    #[get(type(copy))]
+    pub(crate) camera_mode: CameraMode,
+    #[get(type(copy))]
     pub(crate) fps: f32,
     #[get(type(copy))]
     pub(crate) pointer_locked: bool,
     #[get(type(copy))]
-    pub(crate) show_help: bool,
+    pub(crate) active_modal: MenuModal,
+    #[get(type(copy))]
+    pub(crate) settings: GameSettings,
+    #[get(type(copy))]
+    pub(crate) settings_cursor: usize,
+    #[get(type(copy))]
+    pub(crate) save_cursor: usize,
+    #[get(type(copy))]
+    pub(crate) save_summaries: [SaveSlotSummary; SAVE_SLOT_COUNT],
+    #[get(type(copy))]
+    pub(crate) has_continue_save: bool,
+    #[get(type(copy))]
+    pub(crate) trainer_open: bool,
+    #[get(type(copy))]
+    pub(crate) trainer_tab: CheatTrainerTab,
+    #[get(type(copy))]
+    pub(crate) trainer_cursor: usize,
+    #[get(type(copy))]
+    pub(crate) active_cheats_count: usize,
+    pub(crate) trainer_items: Vec<CheatTrainerItem>,
+    #[get(type(copy))]
+    pub(crate) photo: PhotoModeState,
+    #[get(type(copy))]
+    pub(crate) achievements_mask: u32,
+    #[get(type(copy))]
+    pub(crate) discovered_districts_mask: u16,
     #[get(type(copy))]
     pub(crate) show_debug: bool,
     #[get(type(copy))]
     pub(crate) console_open: bool,
     pub(crate) console_text: String,
     pub(crate) toast_text: String,
+    pub(crate) achievement_banner: String,
     pub(crate) prompt_text: String,
     #[get(type(copy))]
     pub(crate) active_vehicle: Option<usize>,
     #[get(type(copy))]
     pub(crate) active_mission: Option<ActiveMission>,
+    #[get(type(copy))]
+    pub(crate) custom_waypoint: Option<[f32; 2]>,
+    pub(crate) gps_route: Vec<[f32; 2]>,
+    pub(crate) pickups: Vec<WorldPickup>,
     #[get(type(copy))]
     pub(crate) stats: RenderStats,
     #[get(type(copy))]
@@ -66,6 +100,6 @@ pub struct HudSnapshot {
     pub(crate) touch_move_vec: [f32; 2],
 }
 
-/// Stateless 2D overlay renderer for the Vice Coast GTA Lobby, Pause Menu, and HUD.
+/// Stateless 2D overlay renderer for the Vice Coast GTA Lobby, Menus, Cheat Trainer, Photo Mode, and HUD.
 #[derive(Clone, Copy, CustomDebug, Default)]
 pub struct GtaHudRenderer;

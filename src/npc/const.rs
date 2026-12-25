@@ -31,7 +31,14 @@ pub const PROMPT_NPC_OFFICER: &str = "Press [E] to Greet Vice PD Officer";
 pub(crate) const PED_WALK_SPEED: f32 = 2.1;
 pub(crate) const PED_FLEE_SPEED: f32 = 5.4;
 pub(crate) const PED_OFFICER_SPEED: f32 = 4.6;
+pub(crate) const PED_SWAT_SPEED: f32 = 5.1;
+pub(crate) const PED_RAIDER_SPEED: f32 = 4.9;
 pub(crate) const POLICE_SPAWN_INTERVAL: f32 = 8.5;
+pub(crate) const ROADBLOCK_INTERVAL: f32 = 18.0;
+pub(crate) const ROADBLOCK_HEAVY_INTERVAL: f32 = 12.0;
+pub(crate) const SWAT_HEALTH: f32 = 180.0;
+pub(crate) const RAIDER_HEALTH: f32 = 120.0;
+pub(crate) const MAX_ACTIVE_PEDS: usize = 180;
 pub(crate) const NPC_REANCHOR_DIST: f32 = 240.0;
 pub(crate) const NPC_DIALOG_TIP: &str =
     "Local Citizen: \"Saw a high-roller stash near Neon Strip—take this tip!\" (+$150)";
@@ -40,6 +47,6 @@ pub(crate) const NPC_DIALOG_SNACK: &str =
 pub(crate) const NPC_DIALOG_GREET: &str =
     "Citizen: \"Crazy traffic downtown today—watch out for those supercars!\"";
 pub(crate) const NPC_DIALOG_ROB: &str =
-    "Citizen dropped their wallet and fled in panic! (+$420, Wanted +1)";
+    "Citizen dropped their wallet and fled in terror! (+$420, Wanted +1)";
 pub(crate) const NPC_DIALOG_OFFICER: &str =
     "Vice PD Officer: \"Stay out of trouble, citizen. Keep it legal on the strip.\"";

@@ -9,4 +9,6 @@ pub enum ParticleKind {
     ExplosionFire,
     /// Bright golden muzzle or collision spark.
     Spark,
+    /// Cool white-cyan pressurized fire hydrant water spray.
+    WaterSpray,
 }

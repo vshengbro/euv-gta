@@ -19,4 +19,8 @@ pub struct GtaInputTracker {
     pub(crate) last_pointer_y: f32,
     #[get(type(copy))]
     pub(crate) has_last_pointer: bool,
+    #[get(type(copy))]
+    pub(crate) sensitivity_scale: f32,
+    #[get(type(copy))]
+    pub(crate) invert_y: bool,
 }

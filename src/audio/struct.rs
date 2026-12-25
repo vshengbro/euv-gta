@@ -26,6 +26,12 @@ pub(crate) struct MixerState {
     #[get(type(copy))]
     pub(crate) muted: bool,
     #[get(type(copy))]
+    pub(crate) master_volume: f32,
+    #[get(type(copy))]
+    pub(crate) sfx_volume: f32,
+    #[get(type(copy))]
+    pub(crate) radio_volume: f32,
+    #[get(type(copy))]
     pub(crate) seed: u32,
 }
 

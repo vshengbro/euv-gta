@@ -43,10 +43,12 @@ pub struct WantedState {
     #[get(type(copy))]
     pub(crate) spawn_cooldown: f32,
     #[get(type(copy))]
+    pub(crate) roadblock_cooldown: f32,
+    #[get(type(copy))]
     pub(crate) total_crimes: u32,
 }
 
-/// Manages Vice Coast pedestrians, officers, mission bounties, and the 5-star Wanted system.
+/// Manages Vice Coast pedestrians, officers, SWAT teams, mission hostiles, and the 5-star Wanted system.
 #[derive(Clone, CustomDebug, Data, Default)]
 pub struct NpcSystem {
     pub(crate) peds: Vec<Pedestrian>,

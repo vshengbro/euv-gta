@@ -37,21 +37,31 @@ pub(crate) fn compute_atmosphere(
     lightning_flash: f32,
 ) -> AtmosphereParams {
     let tod: f32 = time_of_day.rem_euclid(1.0);
-    let angle: f32 = (tod - 0.25) * TAU;
+    let shader_tod: f32 = (tod - 0.25).rem_euclid(1.0);
+    let angle: f32 = shader_tod * TAU;
+    let raw_sun_x: f32 = angle.cos() * 0.72;
     let sun_elev: f32 = angle.sin();
-    let sun_x: f32 = angle.cos() * 0.78;
-    let sun_z: f32 = -0.52;
+    let raw_sun_z: f32 = 0.42;
+    let raw_x: f32 = if sun_elev >= -0.05 {
+        raw_sun_x
+    } else {
+        -raw_sun_x
+    };
     let raw_y: f32 = if sun_elev >= -0.05 {
         sun_elev.max(0.08)
     } else {
         (-sun_elev).max(0.18)
     };
-    let raw_x: f32 = if sun_elev >= -0.05 { sun_x } else { -sun_x };
+    let raw_z: f32 = if sun_elev >= -0.05 {
+        raw_sun_z
+    } else {
+        -raw_sun_z
+    };
     let inv_len: f32 = 1.0
-        / (raw_x * raw_x + raw_y * raw_y + sun_z * sun_z)
+        / (raw_x * raw_x + raw_y * raw_y + raw_z * raw_z)
             .sqrt()
             .max(1e-5);
-    let sun_dir: [f32; 3] = [raw_x * inv_len, raw_y * inv_len, sun_z * inv_len];
+    let sun_dir: [f32; 3] = [raw_x * inv_len, raw_y * inv_len, raw_z * inv_len];
     let day_t: f32 = ((sun_elev + 0.12) / 0.52).clamp(0.0, 1.0);
     let golden_t: f32 = (1.0 - (sun_elev.abs() / 0.30).clamp(0.0, 1.0)).powf(1.25);
     let night_zenith: [f32; 3] = [0.018, 0.024, 0.088];
@@ -173,6 +183,7 @@ pub(crate) fn compute_atmosphere(
         fog_density,
         wetness: weather.target_wetness(),
         lightning_flash: flash,
+        shader_tod,
         ibl_sh,
     }
 }

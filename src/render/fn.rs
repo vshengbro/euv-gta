@@ -39,7 +39,7 @@ pub(crate) fn mat4_mul(a: [f32; 16], b: [f32; 16]) -> [f32; 16] {
 /// # Arguments
 ///
 /// - `[f32; 3]` - Local wheel hub offset `(hx, hy, hz)` inside vehicle space.
-/// - `f32` - Front-wheel steering angle around `+Y` (0.0 for rear wheels).
+/// - `f32` - Front-wheel steering angle around `+Y` (`0.0` for rear wheels).
 /// - `f32` - Rolling spin angle around `+X`.
 /// - `f32` - Wheel outer tire radius in meters.
 ///
@@ -160,12 +160,13 @@ pub(crate) fn yaw_pitch_roll_mat4(
     ]
 }
 
-/// Builds a right-handed perspective view-projection matrix matching `euv`'s Metal NDC `[0, 1]` depth.
+/// Builds a right-handed perspective view-projection matrix with optional camera Dutch-tilt roll.
 ///
 /// # Arguments
 ///
 /// - `[f32; 3]` - Camera eye position.
 /// - `[f32; 3]` - Unit forward view direction.
+/// - `f32` - Camera roll angle in radians.
 /// - `f32` - Viewport aspect ratio.
 /// - `f32` - Vertical FOV in radians.
 /// - `f32` - Near plane distance.
@@ -177,6 +178,7 @@ pub(crate) fn yaw_pitch_roll_mat4(
 pub(crate) fn build_view_proj(
     eye: [f32; 3],
     forward: [f32; 3],
+    roll_rad: f32,
     aspect: f32,
     fov_y_rad: f32,
     near: f32,
@@ -186,15 +188,33 @@ pub(crate) fn build_view_proj(
         .sqrt()
         .max(1e-5);
     let f: [f32; 3] = [forward[0] / flen, forward[1] / flen, forward[2] / flen];
-    let rx: f32 = -f[2];
-    let rz: f32 = f[0];
-    let rlen: f32 = (rx * rx + rz * rz).sqrt().max(1e-5);
-    let r: [f32; 3] = [rx / rlen, 0.0, rz / rlen];
-    let u: [f32; 3] = [
-        r[1] * f[2] - r[2] * f[1],
-        r[2] * f[0] - r[0] * f[2],
-        r[0] * f[1] - r[1] * f[0],
+    let rx0: f32 = -f[2];
+    let rz0: f32 = f[0];
+    let rlen: f32 = (rx0 * rx0 + rz0 * rz0).sqrt().max(1e-5);
+    let r0: [f32; 3] = [rx0 / rlen, 0.0, rz0 / rlen];
+    let u0: [f32; 3] = [
+        r0[1] * f[2] - r0[2] * f[1],
+        r0[2] * f[0] - r0[0] * f[2],
+        r0[0] * f[1] - r0[1] * f[0],
     ];
+    let (r, u): ([f32; 3], [f32; 3]) = if roll_rad.abs() > 1e-4 {
+        let cr: f32 = roll_rad.cos();
+        let sr: f32 = roll_rad.sin();
+        (
+            [
+                r0[0] * cr + u0[0] * sr,
+                r0[1] * cr + u0[1] * sr,
+                r0[2] * cr + u0[2] * sr,
+            ],
+            [
+                u0[0] * cr - r0[0] * sr,
+                u0[1] * cr - r0[1] * sr,
+                u0[2] * cr - r0[2] * sr,
+            ],
+        )
+    } else {
+        (r0, u0)
+    };
     let tx: f32 = -(r[0] * eye[0] + r[1] * eye[1] + r[2] * eye[2]);
     let ty: f32 = -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]);
     let tz: f32 = f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2];
@@ -212,22 +232,29 @@ pub(crate) fn build_view_proj(
     mat4_mul(p, v)
 }
 
-/// Computes clamped 3D render target dimensions respecting per-platform pixel budgets.
+/// Computes clamped 3D render target dimensions respecting per-platform and quality-preset pixel budgets.
 ///
 /// # Arguments
 ///
 /// - `f32` - Viewport width in logical points.
 /// - `f32` - Viewport height in logical points.
 /// - `f32` - Display backing scale factor.
+/// - `GraphicsQuality` - Active user graphics quality preset.
 ///
 /// # Returns
 ///
 /// - `(u32, u32)` - Clamped `(width, height)` in physical pixels.
-pub(crate) fn resolve_render_target_dims(vp_w: f32, vp_h: f32, scale: f32) -> (u32, u32) {
+pub(crate) fn resolve_render_target_dims(
+    vp_w: f32,
+    vp_h: f32,
+    scale: f32,
+    quality: GraphicsQuality,
+) -> (u32, u32) {
+    let quality_cap: f32 = quality.render_scale_cap();
     let is_mobile: bool =
         cfg!(any(target_os = "ios", target_os = "android")) || vp_w.min(vp_h) < 600.0;
     let (w, h): (f32, f32) = if is_mobile {
-        let eff_scale: f32 = scale.min(MOBILE_MAX_RENDER_SCALE);
+        let eff_scale: f32 = scale.min(MOBILE_MAX_RENDER_SCALE).min(quality_cap);
         let raw_w: f32 = (vp_w * eff_scale).max(64.0);
         let raw_h: f32 = (vp_h * eff_scale).max(64.0);
         let pixels: f32 = raw_w * raw_h;
@@ -240,7 +267,7 @@ pub(crate) fn resolve_render_target_dims(vp_w: f32, vp_h: f32, scale: f32) -> (u
     } else {
         #[cfg(target_arch = "wasm32")]
         {
-            let eff_scale: f32 = scale.min(WASM_MAX_RENDER_SCALE);
+            let eff_scale: f32 = scale.min(WASM_MAX_RENDER_SCALE).min(quality_cap);
             let raw_w: f32 = (vp_w * eff_scale).max(64.0);
             let raw_h: f32 = (vp_h * eff_scale).max(64.0);
             let pixels: f32 = raw_w * raw_h;
@@ -253,7 +280,7 @@ pub(crate) fn resolve_render_target_dims(vp_w: f32, vp_h: f32, scale: f32) -> (u
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let eff_scale: f32 = scale.min(NATIVE_MAX_RENDER_SCALE);
+            let eff_scale: f32 = scale.min(NATIVE_MAX_RENDER_SCALE).min(quality_cap);
             ((vp_w * eff_scale).max(64.0), (vp_h * eff_scale).max(64.0))
         }
     };
@@ -325,60 +352,95 @@ pub(crate) fn sphere_in_frustum(center: [f32; 3], radius: f32, planes: &[[f32; 4
     true
 }
 
-/// Packs up to 32 dynamic GPU local point lights (explosions, police sirens, car headlights, neon, street lamps).
+/// Tests whether a world-space chunk AABB `[bmin, bmax]` intersects the six-plane view frustum.
 ///
 /// # Arguments
 ///
-/// - `&CityWorld` - City street light and neon node table.
-/// - `&VehicleSystem` - Active vehicles for headlights and police lightbars.
-/// - `&CombatSystem` - Muzzle flash state.
-/// - `&VfxSystem` - Explosion flash state.
-/// - `[f32; 3]` - Camera eye position for distance sorting.
-/// - `[f32; 3]` - Player world position for muzzle flash.
-/// - `f32` - Normalized time of day `[0.0, 1.0)`.
+/// - `[f32; 3]` - Chunk minimum corner `[x, y, z]`.
+/// - `[f32; 3]` - Chunk maximum corner `[x, y, z]`.
+/// - `&[[f32; 4]; 6]` - Normalized frustum planes.
 ///
 /// # Returns
 ///
-/// - `Vec<GpuPackedLocalLight>` - Up to 32 packed GPU dynamic lights.
+/// - `bool` - `true` when the chunk overlaps the view frustum.
+pub(crate) fn aabb_in_frustum(bmin: [f32; 3], bmax: [f32; 3], planes: &[[f32; 4]; 6]) -> bool {
+    for p in planes {
+        let px: f32 = if p[0] >= 0.0 { bmax[0] } else { bmin[0] };
+        let py: f32 = if p[1] >= 0.0 { bmax[1] } else { bmin[1] };
+        let pz: f32 = if p[2] >= 0.0 { bmax[2] } else { bmin[2] };
+        if p[0] * px + p[1] * py + p[2] * pz + p[3] < 0.0 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Packs up to `max_lights` dynamic GPU local point and spot lights using chunked spatial culling.
+///
+/// # Arguments
+///
+/// - `RenderWorldView<'_>` - Read-only references to city, vehicles, NPCs, combat, VFX, props, and pickups.
+/// - `[f32; 3]` - Camera eye position for chunk and distance sorting.
+/// - `[f32; 3]` - Player world position for muzzle flash and heli searchlight aim.
+/// - `f32` - Normalized time of day `[0.0, 1.0)`.
+/// - `usize` - Maximum packed GPU lights allowed by active quality preset.
+///
+/// # Returns
+///
+/// - `Vec<GpuPackedLocalLight>` - Packed GPU point and spot lights.
 pub(crate) fn collect_city_local_lights(
-    city: &CityWorld,
-    vehicles: &VehicleSystem,
-    combat: &CombatSystem,
-    vfx: &VfxSystem,
+    world: RenderWorldView<'_>,
     eye: [f32; 3],
     player_pos: [f32; 3],
     time_of_day: f32,
+    max_lights: usize,
 ) -> Vec<GpuPackedLocalLight> {
-    let mut lights: Vec<GpuPackedLocalLight> = Vec::with_capacity(MAX_GPU_LOCAL_LIGHTS);
+    let limit: usize = max_lights.min(MAX_GPU_LOCAL_LIGHTS);
+    let mut lights: Vec<GpuPackedLocalLight> = Vec::with_capacity(limit);
+    let city: &CityWorld = world.get_city();
+    let vehicles: &VehicleSystem = world.get_vehicles();
+    let combat: &CombatSystem = world.get_combat();
+    let vfx: &VfxSystem = world.get_vfx();
     let is_night: bool = !(0.24..=0.69).contains(&time_of_day);
-    if vfx.get_explosion_flash() > 0.01 {
+    if vfx.get_explosion_flash() > 0.01 && lights.len() < limit {
         let ep: [f32; 3] = vfx.get_explosion_pos();
-        let inten: f32 = vfx.get_explosion_flash() * 140.0;
+        let inten: f32 = vfx.get_explosion_flash() * 145.0;
         lights.push(GpuPackedLocalLight::new(
-            [ep[0], ep[1], ep[2], 40.0],
+            [ep[0], ep[1], ep[2], 42.0],
             [1.0, 0.56, 0.14, inten],
             [0.0, -1.0, 0.0, 0.0],
             [0.0, 0.0, 0.0, 0.0],
         ));
     }
-    if combat.get_muzzle_flash() > 0.01 && lights.len() < MAX_GPU_LOCAL_LIGHTS {
+    if combat.get_muzzle_flash() > 0.01 && lights.len() < limit {
         lights.push(GpuPackedLocalLight::new(
             [player_pos[0], player_pos[1] + 1.4, player_pos[2], 14.0],
-            [1.0, 0.82, 0.35, 36.0],
+            [1.0, 0.82, 0.35, 38.0],
             [0.0, -1.0, 0.0, 0.0],
             [0.0, 0.0, 0.0, 0.0],
         ));
     }
     for v in vehicles.get_vehicles() {
-        if lights.len() >= MAX_GPU_LOCAL_LIGHTS || v.get_destroyed() {
+        if lights.len() >= limit || v.get_destroyed() {
             break;
         }
         let vp: [f32; 3] = v.get_pos();
         let d2: f32 = (vp[0] - eye[0]).powi(2) + (vp[2] - eye[2]).powi(2);
-        if d2 > 160.0 * 160.0 {
+        if d2 > 165.0 * 165.0 {
             continue;
         }
-        if v.get_siren_on() {
+        if v.get_kind() == VehicleKind::Helicopter && v.get_siren_on() {
+            let sx: f32 = player_pos[0] - vp[0];
+            let sy: f32 = (player_pos[1] - vp[1]).min(-4.0);
+            let sz: f32 = player_pos[2] - vp[2];
+            let slen: f32 = (sx * sx + sy * sy + sz * sz).sqrt().max(1.0);
+            lights.push(GpuPackedLocalLight::new(
+                [vp[0], vp[1] - 0.8, vp[2], 96.0],
+                [0.92, 0.96, 1.0, 120.0],
+                [sx / slen, sy / slen, sz / slen, 1.0],
+                [0.94, 0.80, 0.0, 0.0],
+            ));
+        } else if v.get_siren_on() {
             let red: bool = v.get_siren_phase().sin() >= 0.0;
             let col: [f32; 3] = if red {
                 [1.0, 0.1, 0.12]
@@ -386,42 +448,56 @@ pub(crate) fn collect_city_local_lights(
                 [0.1, 0.4, 1.0]
             };
             lights.push(GpuPackedLocalLight::new(
-                [vp[0], vp[1] + 2.2, vp[2], 26.0],
-                [col[0], col[1], col[2], 36.0],
+                [vp[0], vp[1] + 2.2, vp[2], 28.0],
+                [col[0], col[1], col[2], 38.0],
                 [0.0, -1.0, 0.0, 0.0],
                 [0.0, 0.0, 0.0, 0.0],
             ));
-        } else if is_night && d2 < 85.0 * 85.0 && lights.len() + 1 < MAX_GPU_LOCAL_LIGHTS {
-            let fx: f32 = v.get_yaw().sin() * 4.8;
-            let fz: f32 = v.get_yaw().cos() * 4.8;
+        } else if is_night && v.get_kind().has_wheels() && d2 < 90.0 * 90.0 && lights.len() < limit
+        {
+            let yaw: f32 = v.get_yaw();
+            let fx: f32 = yaw.sin();
+            let fz: f32 = yaw.cos();
+            let dir_y: f32 = -0.18;
+            let dlen: f32 = (fx * fx + dir_y * dir_y + fz * fz).sqrt().max(1e-4);
             lights.push(GpuPackedLocalLight::new(
-                [vp[0] + fx, vp[1] + 0.9, vp[2] + fz, 20.0],
-                [1.0, 0.96, 0.85, 18.0],
-                [0.0, -1.0, 0.0, 0.0],
-                [0.0, 0.0, 0.0, 0.0],
+                [vp[0] + fx * 2.2, vp[1] + 0.85, vp[2] + fz * 2.2, 34.0],
+                [1.0, 0.96, 0.86, 42.0],
+                [fx / dlen, dir_y / dlen, fz / dlen, 1.0],
+                [0.90, 0.68, 0.0, 0.0],
             ));
         }
     }
-    let mut candidates: Vec<(f32, usize)> = Vec::with_capacity(city.get_street_lights().len());
-    for (i, node) in city.get_street_lights().iter().enumerate() {
-        if node.get_night_only() && !is_night {
-            continue;
-        }
-        let np: [f32; 3] = node.get_pos();
-        let d2: f32 = (np[0] - eye[0]).powi(2) + (np[2] - eye[2]).powi(2);
-        if d2 < 200.0 * 200.0 {
-            candidates.push((d2, i));
+    let (cx0, cx1, cz0, cz1): (usize, usize, usize, usize) =
+        city.query_chunks_in_radius(eye[0], eye[2], 220.0);
+    let mut candidates: Vec<(f32, usize)> = Vec::with_capacity(64);
+    let all_lights: &[StreetLightNode] = city.get_street_lights().as_slice();
+    for cz in cz0..=cz1 {
+        for cx in cx0..=cx1 {
+            if let Some(chunk) = city.chunk_at(cx, cz) {
+                for &li in chunk.get_light_indices() {
+                    let node: StreetLightNode = all_lights[li];
+                    if node.get_night_only() && !is_night {
+                        continue;
+                    }
+                    let np: [f32; 3] = node.get_pos();
+                    let d2: f32 = (np[0] - eye[0]).powi(2) + (np[2] - eye[2]).powi(2);
+                    if d2 < 210.0 * 210.0 {
+                        candidates.push((d2, li));
+                    }
+                }
+            }
         }
     }
     candidates.sort_by(|a: &(f32, usize), b: &(f32, usize)| a.0.total_cmp(&b.0));
     for (_, idx) in candidates {
-        if lights.len() >= MAX_GPU_LOCAL_LIGHTS {
+        if lights.len() >= limit {
             break;
         }
-        let node: StreetLightNode = city.get_street_lights()[idx];
+        let node: StreetLightNode = all_lights[idx];
         let np: [f32; 3] = node.get_pos();
         let col: [f32; 3] = node.get_color();
-        let scale_i: f32 = if is_night { 1.35 } else { 0.65 };
+        let scale_i: f32 = if is_night { 1.40 } else { 0.65 };
         lights.push(GpuPackedLocalLight::new(
             [np[0], np[1], np[2], node.get_radius()],
             [col[0], col[1], col[2], node.get_intensity() * scale_i],

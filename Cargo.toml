@@ -17,9 +17,8 @@ name = "euv-gta"
 path = "src/main.rs"
 
 [dependencies]
-euv = { path = "../euv" }
-
-lombok-macros = "12.3.0"
+euv = "0.77.7"
+lombok-macros = "14.0.0"
 
 [profile.dev]
 opt-level = 3
@@ -35,6 +34,7 @@ web-sys = { version = "0.3.107", features = [
     "Window",
     "DomRect",
     "Element",
+    "Storage",
     "Document",
     "MouseEvent",
     "WheelEvent",

@@ -1,5 +1,6 @@
 use super::*;
 
+/// Inherent implementation of [`District`].
 impl District {
     /// Returns the human-readable display name for this Vice Coast district.
     ///
@@ -36,20 +37,96 @@ impl District {
             Self::PalmHills => [-384.0, 0.25, -480.0],
             Self::VinewoodHills => [-192.0, 0.25, -960.0],
             Self::SunsetAirport => [-640.0, 0.25, 640.0],
-            Self::CoastalHighway => [192.0, 0.25, -768.0],
+            Self::CoastalHighway => [192.0, 6.45, -768.0],
             Self::MilitaryBase => [-1040.0, 0.25, -192.0],
         }
     }
 }
 
+/// Inherent implementation of [`CityWorld`].
 impl CityWorld {
-    /// Generates the complete 3072m x 3072m Vice Coast metropolis with 10 districts, sculpted skyscrapers, and spatial index.
+    /// Generates the complete 3072m x 3072m Vice Coast metropolis with 10 districts, landmarks, spatial chunks, and pickups.
     ///
     /// # Returns
     ///
     /// - `Self` - Populated [`CityWorld`] ready for GPU baking and simulation.
     pub fn generate() -> Self {
         build_city_world()
+    }
+
+    /// Evaluates whether intersection traffic signals are currently green for travel along the requested axis.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Simulation time in seconds.
+    /// - `bool` - `true` for East-West (`X`) avenues, `false` for North-South (`Z`) avenues.
+    ///
+    /// # Returns
+    ///
+    /// - `bool` - `true` during the 7-second green phase for that axis (`false` during red or 1-second yellow).
+    pub fn is_green_for_axis(sim_time: f32, axis_x: bool) -> bool {
+        let phase: f32 = sim_time.rem_euclid(TRAFFIC_SIGNAL_CYCLE_SECS);
+        if axis_x {
+            (8.0..8.0 + TRAFFIC_SIGNAL_GREEN_SECS).contains(&phase)
+        } else {
+            phase < TRAFFIC_SIGNAL_GREEN_SECS
+        }
+    }
+
+    /// Returns the clamped `(x0, x1, z0, z1)` spatial chunk coordinate bounds overlapping the circle `(cx, cz, radius)`.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Query center X coordinate.
+    /// - `f32` - Query center Z coordinate.
+    /// - `f32` - Query cull radius in meters.
+    ///
+    /// # Returns
+    ///
+    /// - `(usize, usize, usize, usize)` - Inclusive clamped chunk bounds `(x0, x1, z0, z1)`.
+    pub fn query_chunks_in_radius(
+        &self,
+        cx: f32,
+        cz: f32,
+        radius: f32,
+    ) -> (usize, usize, usize, usize) {
+        let r: f32 = radius.max(0.0);
+        let x0: usize = world_to_chunk(cx - r);
+        let x1: usize = world_to_chunk(cx + r);
+        let z0: usize = world_to_chunk(cz - r);
+        let z1: usize = world_to_chunk(cz + r);
+        (x0, x1, z0, z1)
+    }
+
+    /// Fetches a spatial render chunk by grid coordinates `(cx, cz)`.
+    ///
+    /// # Arguments
+    ///
+    /// - `usize` - Chunk X coordinate (`0..CITY_CHUNK_DIM`).
+    /// - `usize` - Chunk Z coordinate (`0..CITY_CHUNK_DIM`).
+    ///
+    /// # Returns
+    ///
+    /// - `Option<&CityChunk>` - Borrowed chunk cell if coordinates are in range.
+    pub fn chunk_at(&self, cx: usize, cz: usize) -> Option<&CityChunk> {
+        if cx >= CITY_CHUNK_DIM || cz >= CITY_CHUNK_DIM {
+            return None;
+        }
+        self.get_chunks().get(cz * CITY_CHUNK_DIM + cx)
+    }
+
+    /// Computes a lightweight street-grid-aligned GPS route polyline from `from_xz` to `to_xz`.
+    ///
+    /// # Arguments
+    ///
+    /// - `[f32; 2]` - Starting world `[x, z]` coordinate.
+    /// - `[f32; 2]` - Destination world `[x, z]` coordinate.
+    ///
+    /// # Returns
+    ///
+    /// - `Vec<[f32; 2]>` - Clean 2-to-6 point street-aligned polyline for minimap GPS rendering.
+    pub fn compute_gps_route(&self, from_xz: [f32; 2], to_xz: [f32; 2]) -> Vec<[f32; 2]> {
+        build_gps_route(self, from_xz, to_xz)
     }
 
     /// Determines which Vice Coast district contains world coordinates `(x, z)`.
@@ -66,7 +143,7 @@ impl CityWorld {
         detect_district(x, z)
     }
 
-    /// Computes the walkable/drivable ground surface height at `(x, z)`, including stunt ramps, bridges, and beach slope.
+    /// Computes the walkable/drivable ground surface height at `(x, z)`, including stunt ramps, overpass, piers, bridges, and beach slope.
     ///
     /// # Arguments
     ///
@@ -80,7 +157,7 @@ impl CityWorld {
         compute_ground_height(self, x, z)
     }
 
-    /// Returns whether `(x, z)` lies in the navigable Atlantic ocean water zone (excluding Starfish Island and causeway bridge).
+    /// Returns whether `(x, z)` lies in the navigable Atlantic ocean water zone (excluding Starfish Island, piers, and causeway bridge).
     ///
     /// # Arguments
     ///
@@ -96,6 +173,13 @@ impl CityWorld {
         }
         if (980.0..=1380.0).contains(&x) && z.abs() <= 260.0 {
             return false;
+        }
+        if (BEACH_START_X + 6.0..=OCEAN_START_X + 120.0).contains(&x) {
+            for pier_z in PIER_Z_COORDS {
+                if (z - pier_z).abs() <= 7.0 {
+                    return false;
+                }
+            }
         }
         x >= OCEAN_START_X - 4.0
     }

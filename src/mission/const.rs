@@ -52,8 +52,14 @@ pub const MISSION_TITLE_VIGILANTE: &str = "Vice PD Vigilante Patrol";
 /// Mission objective: Vigilante Patrol.
 pub const MISSION_OBJ_VIGILANTE: &str = "Neutralize both armed fugitives terrorizing Neon Strip";
 
+/// Mission title: Syndicate Raider Rampage.
+pub const MISSION_TITLE_RAMPAGE: &str = "Syndicate Neon Rampage";
+
+/// Mission objective: Syndicate Raider Rampage.
+pub const MISSION_OBJ_RAMPAGE: &str = "Neutralize all 8 Syndicate raiders before the timer expires";
+
 /// Total number of rotating open-world mission types.
-pub const MISSION_TEMPLATE_COUNT: usize = 9;
+pub const MISSION_TEMPLATE_COUNT: usize = 10;
 
 /// Cash reward for completing a stunt jump outside a mission.
 pub const STUNT_JUMP_BONUS_CASH: u32 = 1_200;
@@ -67,6 +73,11 @@ pub(crate) const CMD_HEAL: &str = "heal";
 pub(crate) const CMD_MONEY: &str = "money";
 pub(crate) const CMD_WEAPONS: &str = "weapons";
 pub(crate) const CMD_MISSION: &str = "mission";
+pub(crate) const CMD_GOD: &str = "god";
+pub(crate) const CMD_PHOTO: &str = "photo";
+pub(crate) const CMD_SAVE: &str = "save";
+pub(crate) const CMD_LOAD: &str = "load";
+pub(crate) const CMD_CHEAT: &str = "cheat";
 pub(crate) const ARG_LAMBO: &str = "lambo";
 pub(crate) const ARG_MUSTANG: &str = "mustang";
 pub(crate) const ARG_POLICE: &str = "police";
@@ -74,6 +85,9 @@ pub(crate) const ARG_HELI: &str = "heli";
 pub(crate) const ARG_BOAT: &str = "boat";
 pub(crate) const ARG_SUV: &str = "suv";
 pub(crate) const ARG_COUPE: &str = "coupe";
+pub(crate) const ARG_BIKE: &str = "bike";
+pub(crate) const ARG_TRUCK: &str = "truck";
+pub(crate) const ARG_SEDAN: &str = "sedan";
 pub(crate) const ARG_RAIN: &str = "rain";
 pub(crate) const ARG_CLEAR: &str = "clear";
 pub(crate) const ARG_NIGHT: &str = "night";
@@ -83,3 +97,9 @@ pub(crate) const ARG_BEACH: &str = "beach";
 pub(crate) const ARG_AIRPORT: &str = "airport";
 pub(crate) const ARG_HARBOR: &str = "harbor";
 pub(crate) const ARG_DOWNTOWN: &str = "downtown";
+pub(crate) const ARG_NEON: &str = "neon";
+pub(crate) const ARG_ISLAND: &str = "island";
+pub(crate) const ARG_MILITARY: &str = "military";
+pub(crate) const ARG_HILLS: &str = "hills";
+pub(crate) const ARG_VINEWOOD: &str = "vinewood";
+pub(crate) const ARG_HIGHWAY: &str = "highway";
