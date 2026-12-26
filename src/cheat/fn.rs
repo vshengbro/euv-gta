@@ -315,26 +315,27 @@ pub(crate) fn apply_photo_filter_rgb(filter: PhotoFilter, rgb: [f32; 3]) -> [f32
     match filter {
         PhotoFilter::Natural => [r, g, b],
         PhotoFilter::ViceNeon => {
-            let nr: f32 = (r * 1.16 + b * 0.12).clamp(0.0, 8.0);
-            let ng: f32 = (g * 0.90 + b * 0.08).clamp(0.0, 8.0);
-            let nb: f32 = (b * 1.24 + r * 0.10).clamp(0.0, 8.0);
+            let nr: f32 = (r * 0.90 + b * 0.04).clamp(0.0, 8.0);
+            let ng: f32 = (g * 0.97 + b * 0.03).clamp(0.0, 8.0);
+            let nb: f32 = (b * 1.14 + g * 0.04).clamp(0.0, 8.0);
             [nr, ng, nb]
         }
         PhotoFilter::GoldenCinema => {
-            let nr: f32 = (r * 1.18 + g * 0.06).clamp(0.0, 8.0);
-            let ng: f32 = (g * 1.04 + r * 0.03).clamp(0.0, 8.0);
-            let nb: f32 = (b * 0.84 + g * 0.04).clamp(0.0, 8.0);
+            let nr: f32 = (r * 1.12 + g * 0.04).clamp(0.0, 8.0);
+            let ng: f32 = (g * 1.03 + r * 0.02).clamp(0.0, 8.0);
+            let nb: f32 = (b * 0.88 + g * 0.03).clamp(0.0, 8.0);
             [nr, ng, nb]
         }
         PhotoFilter::Noir => {
             let luma: f32 = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-            let contrast: f32 = ((luma - 0.5) * 1.28 + 0.5).clamp(0.0, 8.0);
+            let contrast: f32 = ((luma - 0.5) * 1.24 + 0.5).clamp(0.0, 8.0);
             [contrast, contrast, contrast]
         }
         PhotoFilter::Vaporwave => {
-            let nr: f32 = (r * 1.14 + 0.06).clamp(0.0, 8.0);
-            let ng: f32 = (g * 0.88 + b * 0.14 + 0.02).clamp(0.0, 8.0);
-            let nb: f32 = (b * 1.22 + r * 0.14 + 0.05).clamp(0.0, 8.0);
+            let luma: f32 = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            let nr: f32 = (r * 0.88 + luma * 0.14 + 0.012).clamp(0.0, 8.0);
+            let ng: f32 = (g * 0.89 + luma * 0.13 + 0.010).clamp(0.0, 8.0);
+            let nb: f32 = (b * 0.84 + luma * 0.16 + 0.008).clamp(0.0, 8.0);
             [nr, ng, nb]
         }
     }

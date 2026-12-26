@@ -59,13 +59,11 @@ impl WeatherKind {
     ///
     /// # Returns
     ///
-    /// - `f32` - Road wetness factor controlling puddle reflections.
+    /// - `f32` - Road wetness factor (`> 0.05` strictly during active Rain or Thunderstorm).
     pub fn target_wetness(self) -> f32 {
         match self {
             Self::Rain => 0.85,
             Self::Thunderstorm => 1.0,
-            Self::Fog => 0.30,
-            Self::Cloudy => 0.15,
             _ => 0.0,
         }
     }

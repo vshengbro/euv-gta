@@ -6,31 +6,31 @@ pub const VEHICLE_NAME_LAMBO: &str = "Infernus Revuelto V12";
 /// Display name for the Ford Mustang S650 muscle coupe.
 pub const VEHICLE_NAME_MUSTANG: &str = "Dominator S650 GT";
 
-/// Display name for the Vice PD interceptor cruiser.
-pub const VEHICLE_NAME_POLICE: &str = "Vice PD Interceptor";
+/// Display name for the NYPD interceptor cruiser.
+pub const VEHICLE_NAME_POLICE: &str = "NYPD Interceptor";
 
 /// Display name for the urban traffic sedan.
-pub const VEHICLE_NAME_SEDAN: &str = "Sentinel Touring";
+pub const VEHICLE_NAME_SEDAN: &str = "Medallion City Cab";
 
 /// Display name for the sport coupe.
-pub const VEHICLE_NAME_COUPE: &str = "Banshee Sport Coupe";
+pub const VEHICLE_NAME_COUPE: &str = "Midtown Sport Coupe";
 
 /// Display name for the luxury SUV.
-pub const VEHICLE_NAME_SUV: &str = "Cavalcade Luxury SUV";
+pub const VEHICLE_NAME_SUV: &str = "Cavalcade Executive SUV";
 
 /// Display name for the flyable attack helicopter.
-pub const VEHICLE_NAME_HELI: &str = "Buzzard Attack Chopper";
+pub const VEHICLE_NAME_HELI: &str = "Manhattan Air Chopper";
 
-/// Display name for the coastal speedboat.
-pub const VEHICLE_NAME_BOAT: &str = "Squalo Coastal Speedboat";
+/// Display name for the Hudson River speedboat.
+pub const VEHICLE_NAME_BOAT: &str = "Hudson River Speedboat";
 
-/// Display name for the Vice Coast 2-wheel sport motorcycle.
-pub const VEHICLE_NAME_BIKE: &str = "Vice PCJ-900 Sportbike";
+/// Display name for the Manhattan 2-wheel commuter sport motorcycle.
+pub const VEHICLE_NAME_BIKE: &str = "Manhattan Urban Moto";
 
 /// Display name for the armored 6-wheel heavy hauler truck.
-pub const VEHICLE_NAME_TRUCK: &str = "Phantom Armored Hauler";
+pub const VEHICLE_NAME_TRUCK: &str = "Commercial Freight Hauler";
 
-/// Ordered catalog of all ten Vice Coast vehicle archetypes.
+/// Ordered catalog of all ten Manhattan vehicle archetypes.
 pub const ALL_VEHICLE_KINDS: [VehicleKind; 10] = [
     VehicleKind::Lambo,
     VehicleKind::Mustang,

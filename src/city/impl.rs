@@ -2,7 +2,7 @@ use super::*;
 
 /// Inherent implementation of [`District`].
 impl District {
-    /// Returns the human-readable display name for this Vice Coast district.
+    /// Returns the human-readable display name for this Manhattan district.
     ///
     /// # Returns
     ///
@@ -45,7 +45,7 @@ impl District {
 
 /// Inherent implementation of [`CityWorld`].
 impl CityWorld {
-    /// Generates the complete 3072m x 3072m Vice Coast metropolis with 10 districts, landmarks, spatial chunks, and pickups.
+    /// Generates the complete 3072m x 3072m Manhattan metropolis with 10 districts, landmarks, spatial chunks, and pickups.
     ///
     /// # Returns
     ///
@@ -129,7 +129,7 @@ impl CityWorld {
         build_gps_route(self, from_xz, to_xz)
     }
 
-    /// Determines which Vice Coast district contains world coordinates `(x, z)`.
+    /// Determines which Manhattan district contains world coordinates `(x, z)`.
     ///
     /// # Arguments
     ///
@@ -143,7 +143,7 @@ impl CityWorld {
         detect_district(x, z)
     }
 
-    /// Computes the walkable/drivable ground surface height at `(x, z)`, including stunt ramps, overpass, piers, bridges, and beach slope.
+    /// Computes the walkable/drivable ground surface height at `(x, z)`, including ramps, overpass, piers, bridges, and waterfront slope.
     ///
     /// # Arguments
     ///
@@ -157,7 +157,7 @@ impl CityWorld {
         compute_ground_height(self, x, z)
     }
 
-    /// Returns whether `(x, z)` lies in the navigable Atlantic ocean water zone (excluding Starfish Island, piers, and causeway bridge).
+    /// Returns whether `(x, z)` lies in the navigable Hudson River water zone (excluding Governors Island, piers, and causeway bridge).
     ///
     /// # Arguments
     ///
@@ -166,7 +166,7 @@ impl CityWorld {
     ///
     /// # Returns
     ///
-    /// - `bool` - `true` when in open ocean water.
+    /// - `bool` - `true` when in open river water.
     pub fn is_water(&self, x: f32, z: f32) -> bool {
         if (710.0..=1340.0).contains(&x) && z.abs() <= 16.0 {
             return false;

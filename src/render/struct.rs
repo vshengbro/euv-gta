@@ -28,7 +28,7 @@ pub(crate) struct CharacterFrameBuffers<'a> {
     pub(crate) tri_count: &'a mut usize,
 }
 
-/// Camera pose and projection parameters for rendering a Vice Coast frame.
+/// Camera pose and projection parameters for rendering a Manhattan world frame.
 #[derive(Clone, Copy, CustomDebug, Getter, New)]
 pub struct CameraParams {
     #[get(type(copy))]
@@ -93,7 +93,7 @@ pub struct RenderStats {
     pub(crate) local_lights: usize,
 }
 
-/// Zero-copy hardware PBR renderer with chunked frustum culling and GPU instancing for Vice Coast.
+/// Zero-copy hardware PBR renderer with chunked frustum culling and GPU instancing for Manhattan.
 #[derive(Clone, CustomDebug, Data)]
 pub struct GpuCityRenderer {
     pub(crate) assets: AssetMeshLibrary,

@@ -36,7 +36,7 @@ impl EuvGtaApp {
         config
     }
 
-    /// Launches the EuvGTA: Vice Coast application loop in native GPU or headless mode.
+    /// Launches the EuvGTA: Manhattan application loop in native GPU or headless mode.
     ///
     /// # Arguments
     ///
@@ -49,7 +49,7 @@ impl EuvGtaApp {
         Self::run_with_options(headless, false, false, false, None)
     }
 
-    /// Launches EuvGTA: Vice Coast with optional automated gameplay startup, overlay preview, and PNG capture.
+    /// Launches EuvGTA: Manhattan with optional automated gameplay startup, overlay preview, and PNG capture.
     ///
     /// # Arguments
     ///
@@ -89,7 +89,7 @@ impl EuvGtaApp {
             Width::Size(Length::Percent(100.0))
             Height::Size(Length::Percent(100.0))
             Flex::Grow(FlexFactor::One)
-            Paint::Background(Color::rgb(12, 10, 22))
+            Paint::Background(Color::rgb(14, 18, 22))
         };
         app.mount(move || host.mount_viewport(viewport_style));
         if headless {
@@ -153,7 +153,7 @@ impl EuvGtaApp {
             Width::Size(Length::Percent(100.0))
             Height::Size(Length::Percent(100.0))
             Flex::Grow(FlexFactor::One)
-            Paint::Background(Color::rgb(12, 10, 22))
+            Paint::Background(Color::rgb(14, 18, 22))
         };
         app.mount(move || host.mount_viewport(viewport_style));
         Ok(app)

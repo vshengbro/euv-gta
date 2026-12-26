@@ -1,14 +1,14 @@
 /// Visual category for a 3D world-space VFX particle.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ParticleKind {
-    /// White-gray billowing tire drift smoke.
+    /// Neutral light-gray billowing tire drift smoke.
     TireSmoke,
-    /// Electric cyan-blue nitrous exhaust flame.
+    /// Incandescent warm-amber exhaust afterburner flame.
     NitroFlame,
-    /// Fiery orange-red explosion fireball.
+    /// Photographic amber-orange explosion fireball.
     ExplosionFire,
-    /// Bright golden muzzle or collision spark.
+    /// Incandescent warm-gold muzzle or collision spark.
     Spark,
-    /// Cool white-cyan pressurized fire hydrant water spray.
+    /// Natural misty white-slate pressurized fire hydrant water spray.
     WaterSpray,
 }

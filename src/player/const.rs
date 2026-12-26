@@ -18,7 +18,7 @@ pub const COMBO_WINDOW_SECONDS: f32 = 6.5;
 /// Minimum street reputation score (Infamous Kingpin).
 pub const MIN_REPUTATION: i32 = -100;
 
-/// Maximum street reputation score (Vice Coast Legend).
+/// Maximum street reputation score (Manhattan Legend).
 pub const MAX_REPUTATION: i32 = 100;
 
 /// Protagonist display name: Michael.
@@ -46,13 +46,13 @@ pub const REP_TIER_KINGPIN: &str = "Infamous Kingpin";
 pub const REP_TIER_OUTLAW: &str = "Street Outlaw";
 
 /// Social identity label for neutral street reputation.
-pub const REP_TIER_OUTSIDER: &str = "Vice Outsider";
+pub const REP_TIER_OUTSIDER: &str = "City Outsider";
 
 /// Social identity label for positive street reputation.
 pub const REP_TIER_PROTECTOR: &str = "Local Protector";
 
 /// Social identity label for maximum positive street reputation.
-pub const REP_TIER_LEGEND: &str = "Vice Coast Legend";
+pub const REP_TIER_LEGEND: &str = "Manhattan Legend";
 
 /// Ordered array of all playable GTA5 protagonists.
 pub const ALL_PROTAGONISTS: [Protagonist; 3] = [

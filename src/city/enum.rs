@@ -1,67 +1,67 @@
-/// Named geographic district inside the 3072m x 3072m Vice Coast open world.
+/// Named geographic district inside the 3072m x 3072m Manhattan open world.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum District {
-    /// Central glass skyscrapers, marble plazas, and financial towers.
+    /// Midtown Core limestone Art Deco setbacks, reflective glass skyscrapers, and granite plazas.
     Downtown,
-    /// Golden tropical shoreline, boardwalk, palm promenade, and Atlantic ocean.
+    /// Hudson Waterfront granite esplanade, timber piers, pavilions, and temperate riverfront.
     ViceBeach,
-    /// Pastel Art Deco hotels, glowing magenta/cyan neon facades, and nightclubs.
+    /// SoHo Cast-Iron historic mid-rise lofts, brownstones, and Gothic bridge portals.
     NeonStrip,
-    /// Industrial brick warehouses, shipping containers, cranes, and marina piers.
+    /// Red Hook Harbor brick warehouses, shipping containers, gantry cranes, and piers.
     HarborDocks,
-    /// Leafy hillside estates, boutique villas, and scenic boulevards.
+    /// Upper West Side pre-war townhouses, brownstone residences, and tree-lined avenues.
     PalmHills,
-    /// Dual-runway international airport with terminal, control tower, and hangars.
+    /// LaGuardia Airfield terminal, control tower, hangars, and runways.
     SunsetAirport,
-    /// Northern scenic coastal expressway, beach overlooks, and stunt ramps.
+    /// FDR Drive elevated riverfront expressway, steel arches, and waterfront overlooks.
     CoastalHighway,
-    /// Western fortified military airbase outpost with radar tower and helipads.
+    /// Fort Hamilton Base tactical compound with barracks and helipads.
     MilitaryBase,
-    /// Luxury tropical resort island connected via ocean causeway bridge.
+    /// Governors Island civic park and plaza connected via suspension bridge causeway.
     StarfishIsland,
-    /// Scenic northern hillside villas and skyline overlook.
+    /// Central Park North masonry belvedere overlook, clocktower, and parkland.
     VinewoodHills,
 }
 
 /// Interactive open-world city service zone type.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ServiceKind {
-    /// Repairs current vehicle and instantly clears Wanted stars.
+    /// Repairs current vehicle and clears Wanted stars.
     PayNSpray,
     /// Refills health, body armor, and ammunition for all weapons.
     AmmuNation,
-    /// Rooftop/plaza helipad where the attack helicopter spawns.
+    /// Plaza helipad where the city utility helicopter spawns.
     Helipad,
     /// Player safehouse for healing and time-skipping.
     Safehouse,
-    /// Glowing mission start beacon.
+    /// Active mission start marker.
     MissionStart,
 }
 
-/// Interactive knockable street prop archetype in Vice Coast.
+/// Interactive knockable street prop archetype in Manhattan.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum StreetPropKind {
-    /// Heavy harbor pier mooring bollard.
+    /// Heavy cast-iron waterfront pier mooring bollard.
     Bollard,
-    /// Pressurized red roadside fire hydrant that erupts in a water geyser when struck.
+    /// Pressurized roadside fire hydrant that erupts in a water spray when struck.
     Hydrant,
-    /// High-visibility orange roadside traffic cone.
+    /// Safety orange roadwork traffic cone.
     TrafficCone,
-    /// Explosive industrial hazard fuel barrel that detonates on impact or gunfire.
+    /// Explosive weathered industrial fuel drum that detonates on impact or gunfire.
     FuelBarrel,
-    /// Park or boulevard seating bench.
+    /// Weathered timber and cast-iron park seating bench.
     Bench,
 }
 
-/// Collectible open-world floating supply crate archetype.
+/// Collectible open-world supply crate archetype.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum PickupKind {
     /// Restores player health.
     Health,
     /// Replenishes player body armor.
     Armor,
-    /// Grants bonus Vice Coast cash.
+    /// Grants bonus cash.
     Cash,
-    /// Refills vehicle nitrous boost reserve.
+    /// Refills vehicle boost reserve.
     Nitro,
 }

@@ -211,3 +211,25 @@ fn atmosphere_sun_phase_alignment_and_weather_wetness_contract() {
     let clear: AtmosphereParams = compute_atmosphere(0.5, WeatherKind::Clear, 0.0);
     assert!(fog.get_fog_density() > clear.get_fog_density());
 }
+
+#[test]
+fn manhattan_art_direction_atmosphere_materials_and_branding_contract() {
+    assert!((0.40..=0.64).contains(&INITIAL_TIME_OF_DAY));
+    let afternoon: AtmosphereParams =
+        compute_atmosphere(INITIAL_TIME_OF_DAY, WeatherKind::Clear, 0.0);
+    assert!(afternoon.get_sky_zenith()[2] > afternoon.get_sky_zenith()[0]);
+    assert!(afternoon.get_sky_horizon()[2] >= afternoon.get_sky_horizon()[0]);
+    let golden: AtmosphereParams = compute_atmosphere(0.75, WeatherKind::Clear, 0.0);
+    assert!(golden.get_sky_zenith()[2] > golden.get_sky_zenith()[0]);
+    assert!(golden.get_sky_horizon()[0] > golden.get_sky_horizon()[2]);
+    assert!(golden.get_sun_color()[0] > 1.8);
+    let night: AtmosphereParams = compute_atmosphere(0.0, WeatherKind::Clear, 0.0);
+    assert!(night.get_sky_horizon()[2] > night.get_sky_horizon()[0]);
+    assert!(!MaterialId::NeonCyan.is_emissive());
+    assert!(MaterialId::BrickWarehouse.is_emissive());
+    assert!(MaterialId::MarblePlaza.is_emissive());
+    assert!(!LOBBY_TITLE.to_ascii_uppercase().contains("VICE"));
+    assert!(!DISTRICT_NEON_STRIP.to_ascii_uppercase().contains("NEON"));
+    assert!(!DISTRICT_VICE_BEACH.to_ascii_uppercase().contains("VICE"));
+    assert!(!DISTRICT_PALM_HILLS.to_ascii_uppercase().contains("PALM"));
+}

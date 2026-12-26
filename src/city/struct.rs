@@ -28,7 +28,7 @@ pub struct BuildingInstance {
     pub(crate) color: [f32; 4],
 }
 
-/// Placed instanced 3D prop (palm tree, street lamp, traffic signal, or stunt ramp) in world space.
+/// Placed instanced 3D prop (street tree, street lamp, traffic signal, or jump ramp) in world space.
 #[derive(Clone, Copy, CustomDebug, Getter, New)]
 pub struct PropInstance {
     #[get(type(copy))]
@@ -88,7 +88,7 @@ pub struct TrafficSignalNode {
     pub(crate) axis_x_green_phase: bool,
 }
 
-/// Iconic named Vice Coast landmark for exploration, HUD navigation, and trainer fast-travel.
+/// Iconic named Manhattan landmark for exploration, HUD navigation, and fast-travel.
 #[derive(Clone, Copy, CustomDebug, Getter, New)]
 pub struct Landmark {
     #[get(type(copy))]
@@ -135,7 +135,7 @@ pub struct RoadLane {
     pub(crate) max_span: f32,
 }
 
-/// Interactive open-world service point (Pay 'n' Spray, Ammu-Nation, Helipad, Safehouse).
+/// Interactive open-world service point (Auto Repair Garage, Tactical Armory, Helipad, Safehouse).
 #[derive(Clone, Copy, CustomDebug, Getter, New)]
 pub struct ServiceZone {
     #[get(type(copy))]
@@ -159,7 +159,7 @@ pub struct StuntRampZone {
     pub(crate) name: &'static str,
 }
 
-/// Static city point light emitter (street lamp, lighthouse beacon, or neon sign) culled per frame into GPU lights.
+/// Static city point light emitter (warm streetlamp, storefront uplight, or lighthouse beacon) culled per frame into GPU lights.
 #[derive(Clone, Copy, CustomDebug, Getter, New)]
 pub struct StreetLightNode {
     #[get(type(copy))]
@@ -174,7 +174,7 @@ pub struct StreetLightNode {
     pub(crate) night_only: bool,
 }
 
-/// Complete procedural 3072m x 3072m Vice Coast open-world metropolis dataset with spatial collision and render chunk grids.
+/// Complete procedural 3072m x 3072m Manhattan open-world metropolis dataset with spatial collision and render chunk grids.
 #[derive(Clone, CustomDebug, Getter)]
 pub struct CityWorld {
     pub(crate) static_boxes: Vec<StaticCityBox>,

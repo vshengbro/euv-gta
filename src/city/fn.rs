@@ -44,7 +44,7 @@ pub(crate) fn world_to_chunk(coord: f32) -> usize {
     (norm.floor() as isize).clamp(0, (CITY_CHUNK_DIM as isize) - 1) as usize
 }
 
-/// Classifies world coordinates `(x, z)` into one of the ten Vice Coast districts.
+/// Classifies world coordinates `(x, z)` into one of the ten Manhattan districts.
 ///
 /// # Arguments
 ///
@@ -85,7 +85,7 @@ pub(crate) fn detect_district(x: f32, z: f32) -> District {
     District::Downtown
 }
 
-/// Evaluates the Coastal Highway Overpass elevation at `(x, z)` if on its deck or approach ramps.
+/// Evaluates the FDR Drive Elevated Overpass elevation at `(x, z)` if on its deck or approach ramps.
 ///
 /// # Arguments
 ///
@@ -114,7 +114,7 @@ fn coastal_overpass_height(x: f32, z: f32) -> Option<f32> {
     }
 }
 
-/// Computes ground surface elevation at `(x, z)` accounting for roads, overpass, piers, causeway bridge, island, beach, and stunt ramps.
+/// Computes ground surface elevation at `(x, z)` accounting for roads, overpass, piers, bridge causeway, island, waterfront, and stunt ramps.
 ///
 /// # Arguments
 ///
@@ -533,7 +533,7 @@ fn push_collider(
     }
 }
 
-/// Chooses a sculpted skyscraper archetype and architectural color tint for a district plot.
+/// Chooses an authentic Manhattan architectural tower archetype and neutral stone/glass tint for a district plot.
 ///
 /// # Arguments
 ///
@@ -548,61 +548,62 @@ fn pick_district_building(district: District, seed: &mut u64) -> (MeshAssetId, f
     let h_rand: f32 = next_rng(seed);
     match district {
         District::Downtown => {
-            let mesh: MeshAssetId = if r < 0.28 {
+            let mesh: MeshAssetId = if r < 0.44 {
+                MeshAssetId::BuildingArtDeco
+            } else if r < 0.66 {
+                MeshAssetId::BuildingBoutique
+            } else if r < 0.90 {
                 MeshAssetId::BuildingChamfered
-            } else if r < 0.52 {
-                MeshAssetId::BuildingTwisted
-            } else if r < 0.76 {
-                MeshAssetId::BuildingCantilever
             } else {
-                MeshAssetId::BuildingCylindrical
+                MeshAssetId::BuildingCantilever
             };
-            let h: f32 = 64.0 + h_rand * 86.0;
-            let tint: [f32; 4] = [0.88 + r * 0.12, 0.92 + r * 0.08, 1.0, 1.0];
+            let h: f32 = if mesh == MeshAssetId::BuildingBoutique {
+                28.0 + h_rand * 26.0
+            } else {
+                68.0 + h_rand * 90.0
+            };
+            let tone: f32 = 0.94 + r * 0.06;
+            let tint: [f32; 4] = [tone, tone, tone + 0.01, 1.0];
             (mesh, h, tint)
         }
         District::NeonStrip => {
-            let mesh: MeshAssetId = if r < 0.55 {
-                MeshAssetId::BuildingArtDeco
-            } else if r < 0.80 {
-                MeshAssetId::BuildingCylindrical
-            } else {
+            let mesh: MeshAssetId = if r < 0.58 {
                 MeshAssetId::BuildingBoutique
-            };
-            let h: f32 = 30.0 + h_rand * 40.0;
-            let tint: [f32; 4] = if r < 0.33 {
-                [1.0, 0.90, 0.94, 1.0]
-            } else if r < 0.66 {
-                [0.88, 0.98, 1.0, 1.0]
             } else {
-                [1.0, 0.96, 0.86, 1.0]
+                MeshAssetId::BuildingArtDeco
+            };
+            let h: f32 = 22.0 + h_rand * 28.0;
+            let tint: [f32; 4] = if r < 0.50 {
+                [0.98, 0.96, 0.93, 1.0]
+            } else {
+                [0.95, 0.93, 0.90, 1.0]
             };
             (mesh, h, tint)
         }
         District::PalmHills | District::VinewoodHills | District::StarfishIsland => {
-            let mesh: MeshAssetId = if r < 0.75 {
+            let mesh: MeshAssetId = if r < 0.70 {
                 MeshAssetId::BuildingBoutique
             } else {
                 MeshAssetId::BuildingArtDeco
             };
-            let h: f32 = 12.0 + h_rand * 16.0;
-            let tint: [f32; 4] = [0.98, 0.95, 0.90, 1.0];
+            let h: f32 = 14.0 + h_rand * 16.0;
+            let tint: [f32; 4] = [0.96, 0.94, 0.90, 1.0];
             (mesh, h, tint)
         }
         District::CoastalHighway => {
             let mesh: MeshAssetId = if r < 0.55 {
                 MeshAssetId::BuildingBoutique
             } else {
-                MeshAssetId::BuildingCylindrical
+                MeshAssetId::BuildingArtDeco
             };
-            let h: f32 = 18.0 + h_rand * 28.0;
-            let tint: [f32; 4] = [0.94, 0.96, 1.0, 1.0];
+            let h: f32 = 20.0 + h_rand * 24.0;
+            let tint: [f32; 4] = [0.94, 0.95, 0.96, 1.0];
             (mesh, h, tint)
         }
         _ => {
             let mesh: MeshAssetId = MeshAssetId::BuildingBoutique;
-            let h: f32 = 14.0 + h_rand * 18.0;
-            let tint: [f32; 4] = [0.90, 0.90, 0.92, 1.0];
+            let h: f32 = 14.0 + h_rand * 16.0;
+            let tint: [f32; 4] = [0.92, 0.92, 0.91, 1.0];
             (mesh, h, tint)
         }
     }
@@ -641,7 +642,7 @@ fn make_street_prop(
     }
 }
 
-/// Populates Downtown Central Park and Fountain Plaza (`bx == 0 && bz == 0`) while keeping the helipad flight corridor clear.
+/// Populates Midtown Fountain Plaza (`bx == 0 && bz == 0`) with a tiered Manhattan limestone fountain and temperate trees.
 ///
 /// # Arguments
 ///
@@ -663,7 +664,7 @@ fn add_downtown_fountain_plaza(
 ) {
     let (colliders, collider_grid): (&mut Vec<BuildingCollider>, &mut [Vec<usize>]) = col;
     static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
+        MaterialId::SidewalkConcrete,
         [cx - 34.0, SIDEWALK_HEIGHT, cz - 34.0],
         [cx + 34.0, SIDEWALK_HEIGHT + 0.25, cz + 34.0],
         6.0,
@@ -683,59 +684,89 @@ fn add_downtown_fountain_plaza(
     let fx: f32 = cx + 16.0;
     let fz: f32 = cz - 18.0;
     static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
+        MaterialId::SidewalkConcrete,
         [fx - 8.5, SIDEWALK_HEIGHT + 0.25, fz - 8.5],
-        [fx + 8.5, SIDEWALK_HEIGHT + 1.25, fz - 7.1],
+        [fx + 8.5, SIDEWALK_HEIGHT + 1.15, fz - 7.1],
         3.0,
     ));
     static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
+        MaterialId::SidewalkConcrete,
         [fx - 8.5, SIDEWALK_HEIGHT + 0.25, fz + 7.1],
-        [fx + 8.5, SIDEWALK_HEIGHT + 1.25, fz + 8.5],
+        [fx + 8.5, SIDEWALK_HEIGHT + 1.15, fz + 8.5],
         3.0,
     ));
     static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
+        MaterialId::SidewalkConcrete,
         [fx - 8.5, SIDEWALK_HEIGHT + 0.25, fz - 7.1],
-        [fx - 7.1, SIDEWALK_HEIGHT + 1.25, fz + 7.1],
+        [fx - 7.1, SIDEWALK_HEIGHT + 1.15, fz + 7.1],
+        3.0,
+    ));
+    static_boxes.push(StaticCityBox::new(
+        MaterialId::SidewalkConcrete,
+        [fx + 7.1, SIDEWALK_HEIGHT + 0.25, fz - 7.1],
+        [fx + 8.5, SIDEWALK_HEIGHT + 1.15, fz + 7.1],
         3.0,
     ));
     static_boxes.push(StaticCityBox::new(
         MaterialId::MarblePlaza,
-        [fx + 7.1, SIDEWALK_HEIGHT + 0.25, fz - 7.1],
-        [fx + 8.5, SIDEWALK_HEIGHT + 1.25, fz + 7.1],
+        [fx - 8.7, SIDEWALK_HEIGHT + 1.15, fz - 8.7],
+        [fx + 8.7, SIDEWALK_HEIGHT + 1.38, fz - 6.9],
+        3.0,
+    ));
+    static_boxes.push(StaticCityBox::new(
+        MaterialId::MarblePlaza,
+        [fx - 8.7, SIDEWALK_HEIGHT + 1.15, fz + 6.9],
+        [fx + 8.7, SIDEWALK_HEIGHT + 1.38, fz + 8.7],
         3.0,
     ));
     static_boxes.push(StaticCityBox::new(
         MaterialId::OceanWater,
         [fx - 7.1, SIDEWALK_HEIGHT + 0.35, fz - 7.1],
-        [fx + 7.1, SIDEWALK_HEIGHT + 1.08, fz + 7.1],
+        [fx + 7.1, SIDEWALK_HEIGHT + 1.06, fz + 7.1],
         4.0,
     ));
     static_boxes.push(StaticCityBox::new(
+        MaterialId::ArtDecoStucco,
+        [fx - 2.6, SIDEWALK_HEIGHT + 0.35, fz - 2.6],
+        [fx + 2.6, SIDEWALK_HEIGHT + 1.95, fz + 2.6],
+        2.5,
+    ));
+    static_boxes.push(StaticCityBox::new(
         MaterialId::MarblePlaza,
-        [fx - 2.2, SIDEWALK_HEIGHT + 0.35, fz - 2.2],
-        [fx + 2.2, SIDEWALK_HEIGHT + 2.10, fz + 2.2],
+        [fx - 3.3, SIDEWALK_HEIGHT + 1.95, fz - 3.3],
+        [fx + 3.3, SIDEWALK_HEIGHT + 2.38, fz + 3.3],
+        2.5,
+    ));
+    static_boxes.push(StaticCityBox::new(
+        MaterialId::ArtDecoStucco,
+        [fx - 1.4, SIDEWALK_HEIGHT + 2.38, fz - 1.4],
+        [fx + 1.4, SIDEWALK_HEIGHT + 3.85, fz + 1.4],
+        2.0,
+    ));
+    static_boxes.push(StaticCityBox::new(
+        MaterialId::MarblePlaza,
+        [fx - 1.9, SIDEWALK_HEIGHT + 3.85, fz - 1.9],
+        [fx + 1.9, SIDEWALK_HEIGHT + 4.18, fz + 1.9],
         2.0,
     ));
     static_boxes.push(StaticCityBox::new(
         MaterialId::NeonCyan,
-        [fx - 0.85, SIDEWALK_HEIGHT + 2.10, fz - 0.85],
-        [fx + 0.85, SIDEWALK_HEIGHT + 6.40, fz + 0.85],
+        [fx - 0.55, SIDEWALK_HEIGHT + 4.18, fz - 0.55],
+        [fx + 0.55, SIDEWALK_HEIGHT + 5.15, fz + 0.55],
         2.0,
     ));
     push_collider(
         colliders,
         collider_grid,
         [fx - 8.5, 0.0, fz - 8.5],
-        [fx + 8.5, SIDEWALK_HEIGHT + 2.2, fz + 8.5],
+        [fx + 8.5, SIDEWALK_HEIGHT + 2.4, fz + 8.5],
     );
     street_lights.push(StreetLightNode::new(
-        [fx, SIDEWALK_HEIGHT + 6.6, fz],
-        [0.14, 0.92, 1.0],
-        18.0,
-        46.0,
-        false,
+        [fx, SIDEWALK_HEIGHT + 5.2, fz],
+        [1.0, 0.80, 0.48],
+        10.0,
+        36.0,
+        true,
     ));
     for &(tx, tz) in &[
         (cx - 26.0, cz - 26.0),
@@ -767,12 +798,12 @@ fn add_downtown_fountain_plaza(
             [bx_p, SIDEWALK_HEIGHT + 0.65, bz_p],
             rot,
             [1.90, 0.72, 0.62],
-            [0.52, 0.34, 0.20, 1.0],
+            [0.36, 0.30, 0.25, 1.0],
         ));
     }
 }
 
-/// Builds the scenic elevated Coastal Highway Overpass (`z = -768.0`) with ramps, piers, arches, and Downtown skyline skybridges.
+/// Builds the FDR Drive Elevated Overpass (`z = -768.0`) with weathered bridge steel girders and Midtown glass skybridges.
 ///
 /// # Arguments
 ///
@@ -866,9 +897,9 @@ fn add_coastal_overpass_and_skybridges(
         ));
         street_lights.push(StreetLightNode::new(
             [pier_x, OVERPASS_DECK_Y + 7.6, z0 - 0.6],
-            [1.0, 0.84, 0.56],
-            11.0,
-            40.0,
+            [1.0, 0.80, 0.48],
+            10.0,
+            38.0,
             true,
         ));
         pier_x += 64.0;
@@ -888,47 +919,73 @@ fn add_coastal_overpass_and_skybridges(
         ));
         static_boxes.push(StaticCityBox::new(
             MaterialId::NeonCyan,
-            [arch_x - 0.9, OVERPASS_DECK_Y + 9.6, z0 - 1.4],
-            [arch_x + 0.9, OVERPASS_DECK_Y + 11.2, z1 + 1.4],
+            [arch_x - 1.0, OVERPASS_DECK_Y + 9.4, z0 - 1.4],
+            [arch_x + 1.0, OVERPASS_DECK_Y + 11.2, z1 + 1.4],
+            3.0,
+        ));
+        static_boxes.push(StaticCityBox::new(
+            MaterialId::ChromeAlloy,
+            [arch_x - 1.2, OVERPASS_DECK_Y + 11.0, z0 - 1.5],
+            [arch_x + 1.2, OVERPASS_DECK_Y + 11.55, z1 + 1.5],
             3.0,
         ));
         street_lights.push(StreetLightNode::new(
-            [arch_x, OVERPASS_DECK_Y + 9.4, OVERPASS_Z],
-            [0.10, 0.90, 1.0],
-            14.0,
-            44.0,
-            false,
+            [arch_x, OVERPASS_DECK_Y + 9.2, OVERPASS_Z],
+            [1.0, 0.80, 0.48],
+            11.0,
+            40.0,
+            true,
         ));
     }
-    for &(sx0, sx1, sz0, sz1, sy, neon_mat) in &[
-        (
-            -32.0_f32,
-            32.0_f32,
-            -148.0_f32,
-            -140.0_f32,
-            34.0_f32,
-            MaterialId::NeonCyan,
-        ),
-        (-128.0, -64.0, -52.0, -44.0, 38.0, MaterialId::NeonPink),
-        (-52.0, -44.0, -32.0, 32.0, 36.0, MaterialId::NeonCyan),
-        (140.0, 148.0, -32.0, 32.0, 34.0, MaterialId::NeonGold),
+    for &(sx0, sx1, sz0, sz1, sy) in &[
+        (-32.0_f32, 32.0_f32, -148.0_f32, -140.0_f32, 34.0_f32),
+        (-128.0, -64.0, -52.0, -44.0, 38.0),
+        (-52.0, -44.0, -32.0, 32.0, 36.0),
+        (140.0, 148.0, -32.0, 32.0, 34.0),
     ] {
         static_boxes.push(StaticCityBox::new(
             MaterialId::GlassSkyscraper,
-            [sx0, sy, sz0],
-            [sx1, sy + 4.4, sz1],
+            [sx0 + 0.25, sy + 0.4, sz0 + 0.25],
+            [sx1 - 0.25, sy + 4.0, sz1 - 0.25],
             4.0,
         ));
         static_boxes.push(StaticCityBox::new(
-            neon_mat,
-            [sx0, sy - 0.55, sz0],
-            [sx1, sy, sz1],
+            MaterialId::ChromeAlloy,
+            [sx0, sy - 0.45, sz0],
+            [sx1, sy + 0.4, sz1],
             4.0,
         ));
+        static_boxes.push(StaticCityBox::new(
+            MaterialId::ChromeAlloy,
+            [sx0, sy + 4.0, sz0],
+            [sx1, sy + 4.65, sz1],
+            4.0,
+        ));
+        let span_x: bool = (sx1 - sx0) > (sz1 - sz0);
+        for rib in 1..6_usize {
+            let t: f32 = rib as f32 / 6.0;
+            if span_x {
+                let rx: f32 = sx0 + (sx1 - sx0) * t;
+                static_boxes.push(StaticCityBox::new(
+                    MaterialId::NeonCyan,
+                    [rx - 0.35, sy, sz0 - 0.15],
+                    [rx + 0.35, sy + 4.4, sz1 + 0.15],
+                    2.0,
+                ));
+            } else {
+                let rz: f32 = sz0 + (sz1 - sz0) * t;
+                static_boxes.push(StaticCityBox::new(
+                    MaterialId::NeonCyan,
+                    [sx0 - 0.15, sy, rz - 0.35],
+                    [sx1 + 0.15, sy + 4.4, rz + 0.35],
+                    2.0,
+                ));
+            }
+        }
     }
 }
 
-/// Builds Vice Beach lifeguard towers, beach cabanas, and the Ocean Pier Lighthouse beacon.
+/// Builds Hudson Waterfront granite esplanade pavilions, cast-iron pergolas, timber benches, and the stone Harbor Point Lighthouse.
 ///
 /// # Arguments
 ///
@@ -943,24 +1000,36 @@ fn add_beach_and_lighthouse_landmarks(
     let (colliders, collider_grid): (&mut Vec<BuildingCollider>, &mut [Vec<usize>]) = col;
     let tower_x: f32 = BEACH_START_X + 18.0;
     for &tz in &[-360.0_f32, -120.0_f32, 120.0_f32, 360.0_f32] {
+        static_boxes.push(StaticCityBox::new(
+            MaterialId::SidewalkConcrete,
+            [tower_x - 2.3, 0.0, tz - 2.3],
+            [tower_x + 2.3, 0.55, tz + 2.3],
+            3.0,
+        ));
         for &(ox, oz) in &[(-1.7_f32, -1.7_f32), (1.7, -1.7), (-1.7, 1.7), (1.7, 1.7)] {
             static_boxes.push(StaticCityBox::new(
-                MaterialId::WoodDock,
-                [tower_x + ox - 0.18, 0.0, tz + oz - 0.18],
-                [tower_x + ox + 0.18, 3.0, tz + oz + 0.18],
+                MaterialId::NeonCyan,
+                [tower_x + ox - 0.16, 0.55, tz + oz - 0.16],
+                [tower_x + ox + 0.16, 3.6, tz + oz + 0.16],
                 2.0,
             ));
         }
         static_boxes.push(StaticCityBox::new(
             MaterialId::ArtDecoStucco,
-            [tower_x - 2.1, 3.0, tz - 2.1],
-            [tower_x + 2.1, 5.4, tz + 2.1],
+            [tower_x - 2.2, 3.6, tz - 2.2],
+            [tower_x + 2.2, 4.45, tz + 2.2],
             3.0,
         ));
         static_boxes.push(StaticCityBox::new(
-            MaterialId::CarPaintCyan,
-            [tower_x - 2.6, 5.4, tz - 2.6],
-            [tower_x + 2.6, 6.0, tz + 2.6],
+            MaterialId::NeonCyan,
+            [tower_x - 2.6, 4.45, tz - 2.6],
+            [tower_x + 2.6, 5.25, tz + 2.6],
+            3.0,
+        ));
+        static_boxes.push(StaticCityBox::new(
+            MaterialId::ChromeAlloy,
+            [tower_x - 1.6, 5.25, tz - 1.6],
+            [tower_x + 1.6, 5.75, tz + 1.6],
             3.0,
         ));
         push_collider(
@@ -970,44 +1039,53 @@ fn add_beach_and_lighthouse_landmarks(
             [tower_x + 2.1, 6.0, tz + 2.1],
         );
     }
-    let cabana_x: f32 = BEACH_START_X + 46.0;
-    let cabana_mats: [MaterialId; 3] = [
-        MaterialId::CarPaintCrimson,
-        MaterialId::CarPaintCyan,
-        MaterialId::CarPaintGold,
-    ];
+    let pergola_x: f32 = BEACH_START_X + 46.0;
     for i in 0..10_usize {
         let cz: f32 = -420.0 + i as f32 * 92.0;
         if cz.abs() < 36.0 {
             continue;
         }
+        for &(ox, oz) in &[(-1.6_f32, -1.5_f32), (1.6, -1.5), (-1.6, 1.5), (1.6, 1.5)] {
+            static_boxes.push(StaticCityBox::new(
+                MaterialId::NeonCyan,
+                [pergola_x + ox - 0.10, 0.0, cz + oz - 0.10],
+                [pergola_x + ox + 0.10, 2.8, cz + oz + 0.10],
+                2.0,
+            ));
+        }
         static_boxes.push(StaticCityBox::new(
             MaterialId::WoodDock,
-            [cabana_x - 0.14, 0.0, cz - 0.14],
-            [cabana_x + 0.14, 2.7, cz + 0.14],
+            [pergola_x - 2.0, 2.75, cz - 1.9],
+            [pergola_x + 2.0, 3.05, cz + 1.9],
             2.0,
         ));
         static_boxes.push(StaticCityBox::new(
-            cabana_mats[i % cabana_mats.len()],
-            [cabana_x - 2.2, 2.6, cz - 2.2],
-            [cabana_x + 2.2, 3.05, cz + 2.2],
+            MaterialId::WoodDock,
+            [pergola_x - 1.2, 0.42, cz - 0.35],
+            [pergola_x + 1.2, 0.62, cz + 0.35],
             2.0,
         ));
     }
     let lx: f32 = OCEAN_START_X + 112.0;
     let lz: f32 = 240.0;
     static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
+        MaterialId::SidewalkConcrete,
         [lx - 5.0, 0.42, lz - 5.0],
-        [lx + 5.0, 4.0, lz + 5.0],
+        [lx + 5.0, 3.6, lz + 5.0],
+        4.0,
+    ));
+    static_boxes.push(StaticCityBox::new(
+        MaterialId::MarblePlaza,
+        [lx - 5.2, 3.6, lz - 5.2],
+        [lx + 5.2, 4.2, lz + 5.2],
         4.0,
     ));
     let bands: [(f32, f32, f32, MaterialId); 5] = [
-        (4.0, 8.8, 3.8, MaterialId::ArtDecoStucco),
-        (8.8, 13.6, 3.4, MaterialId::CarPaintCrimson),
-        (13.6, 18.4, 3.0, MaterialId::ArtDecoStucco),
-        (18.4, 23.0, 2.6, MaterialId::CarPaintCrimson),
-        (23.0, 26.2, 2.3, MaterialId::ArtDecoStucco),
+        (4.2, 9.0, 3.8, MaterialId::ArtDecoStucco),
+        (9.0, 14.0, 3.4, MaterialId::BrickWarehouse),
+        (14.0, 18.8, 3.0, MaterialId::BrickWarehouse),
+        (18.8, 23.2, 2.6, MaterialId::ArtDecoStucco),
+        (23.2, 26.2, 2.5, MaterialId::MarblePlaza),
     ];
     for (y0, y1, half, mat) in bands {
         static_boxes.push(StaticCityBox::new(
@@ -1018,19 +1096,25 @@ fn add_beach_and_lighthouse_landmarks(
         ));
     }
     static_boxes.push(StaticCityBox::new(
+        MaterialId::NeonCyan,
+        [lx - 2.9, 25.8, lz - 2.9],
+        [lx + 2.9, 26.4, lz + 2.9],
+        2.5,
+    ));
+    static_boxes.push(StaticCityBox::new(
         MaterialId::CarGlass,
-        [lx - 2.1, 26.2, lz - 2.1],
+        [lx - 2.1, 26.4, lz - 2.1],
         [lx + 2.1, 29.8, lz + 2.1],
         2.0,
     ));
     static_boxes.push(StaticCityBox::new(
         MaterialId::NeonGold,
-        [lx - 1.3, 26.6, lz - 1.3],
-        [lx + 1.3, 29.4, lz + 1.3],
+        [lx - 1.2, 26.8, lz - 1.2],
+        [lx + 1.2, 29.4, lz + 1.2],
         2.0,
     ));
     static_boxes.push(StaticCityBox::new(
-        MaterialId::CarPaintCrimson,
+        MaterialId::NeonCyan,
         [lx - 2.5, 29.8, lz - 2.5],
         [lx + 2.5, 31.4, lz + 2.5],
         2.0,
@@ -1043,14 +1127,14 @@ fn add_beach_and_lighthouse_landmarks(
     );
     street_lights.push(StreetLightNode::new(
         [lx, 28.2, lz],
-        [1.0, 0.86, 0.34],
-        28.0,
-        92.0,
-        false,
+        [1.0, 0.80, 0.48],
+        22.0,
+        84.0,
+        true,
     ));
 }
 
-/// Builds towering Harbor Docks gantry cranes and explosive hazard fuel barrel clusters.
+/// Builds Red Hook Harbor steel gantry cranes and weathered industrial fuel drum clusters.
 ///
 /// # Arguments
 ///
@@ -1081,23 +1165,29 @@ fn add_harbor_gantry_and_barrels(
             );
         }
         static_boxes.push(StaticCityBox::new(
-            MaterialId::CarPaintGold,
+            MaterialId::ChromeAlloy,
             [gx - 12.0, 24.5, gz - 6.8],
             [gx + 26.0, 27.2, gz + 6.8],
             5.0,
         ));
         static_boxes.push(StaticCityBox::new(
+            MaterialId::NeonCyan,
+            [gx + 5.6, 20.8, gz - 2.8],
+            [gx + 11.8, 24.5, gz + 2.8],
+            3.0,
+        ));
+        static_boxes.push(StaticCityBox::new(
             MaterialId::CarGlass,
-            [gx + 6.0, 21.0, gz - 2.6],
-            [gx + 11.5, 24.5, gz + 2.6],
+            [gx + 6.2, 21.6, gz - 2.9],
+            [gx + 11.2, 23.8, gz + 2.9],
             3.0,
         ));
         street_lights.push(StreetLightNode::new(
             [gx + 24.0, 28.2, gz],
-            [1.0, 0.72, 0.22],
-            16.0,
-            56.0,
-            false,
+            [1.0, 0.80, 0.48],
+            14.0,
+            52.0,
+            true,
         ));
     }
     let barrel_clusters: [[f32; 2]; 10] = [
@@ -1119,13 +1209,13 @@ fn add_harbor_gantry_and_barrels(
                 [bx_c + ox, SIDEWALK_HEIGHT + 0.54, bz_c + oz],
                 ox * 0.6,
                 [0.76, 1.08, 0.76],
-                [0.92, 0.14, 0.10, 1.0],
+                [0.42, 0.14, 0.11, 1.0],
             ));
         }
     }
 }
 
-/// Builds Neon Strip Art-Deco glowing portal archways and the monumental Vinewood Hills `VICE` sign.
+/// Builds Gothic-arch granite suspension bridge portals and the Central Park Belvedere masonry overlook pavilion and clocktower.
 ///
 /// # Arguments
 ///
@@ -1139,150 +1229,173 @@ fn add_neon_archways_and_vinewood_sign(
 ) {
     let (colliders, collider_grid): (&mut Vec<BuildingCollider>, &mut [Vec<usize>]) = col;
     let strip_x: f32 = 384.0;
-    for (idx, &az) in [-240.0_f32, -48.0_f32, 144.0_f32, 336.0_f32]
-        .iter()
-        .enumerate()
-    {
-        let neon_mat: MaterialId = if idx % 2 == 0 {
-            MaterialId::NeonPink
-        } else {
-            MaterialId::NeonCyan
-        };
-        let light_col: [f32; 3] = if idx % 2 == 0 {
-            [1.0, 0.16, 0.68]
-        } else {
-            [0.10, 0.94, 1.0]
-        };
+    for &az in &[-240.0_f32, -48.0_f32, 144.0_f32, 336.0_f32] {
         for &side in &[-11.2_f32, 11.2_f32] {
             let px: f32 = strip_x + side;
             static_boxes.push(StaticCityBox::new(
+                MaterialId::SidewalkConcrete,
+                [px - 1.5, SIDEWALK_HEIGHT, az - 1.65],
+                [px + 1.5, 3.2, az + 1.65],
+                3.5,
+            ));
+            static_boxes.push(StaticCityBox::new(
                 MaterialId::ArtDecoStucco,
-                [px - 1.3, SIDEWALK_HEIGHT, az - 1.5],
-                [px + 1.3, 10.6, az + 1.5],
+                [px - 1.35, 3.2, az - 1.5],
+                [px + 1.35, 15.6, az + 1.5],
+                3.5,
+            ));
+            static_boxes.push(StaticCityBox::new(
+                MaterialId::MarblePlaza,
+                [px - 1.65, 15.6, az - 1.75],
+                [px + 1.65, 16.5, az + 1.75],
                 3.0,
             ));
             static_boxes.push(StaticCityBox::new(
-                neon_mat,
-                [px - 1.45, 2.0, az - 0.55],
-                [px + 1.45, 9.8, az + 0.55],
-                2.0,
+                MaterialId::NeonGold,
+                [px - 0.35, 7.6, az - 1.75],
+                [px + 0.35, 8.35, az + 1.75],
+                1.5,
             ));
             push_collider(
                 colliders,
                 collider_grid,
                 [px - 1.4, 0.0, az - 1.5],
-                [px + 1.4, 10.6, az + 1.5],
+                [px + 1.4, 15.6, az + 1.5],
             );
         }
         static_boxes.push(StaticCityBox::new(
             MaterialId::ArtDecoStucco,
-            [strip_x - 12.6, 9.6, az - 1.5],
-            [strip_x + 12.6, 11.5, az + 1.5],
+            [strip_x - 1.3, 9.6, az - 1.45],
+            [strip_x + 1.3, 15.6, az + 1.45],
+            3.5,
+        ));
+        static_boxes.push(StaticCityBox::new(
+            MaterialId::ArtDecoStucco,
+            [strip_x - 12.6, 12.2, az - 1.45],
+            [strip_x + 12.6, 15.6, az + 1.45],
+            4.0,
+        ));
+        for &arch_c in &[-5.6_f32, 5.6_f32] {
+            static_boxes.push(StaticCityBox::new(
+                MaterialId::ArtDecoStucco,
+                [strip_x + arch_c - 4.4, 10.6, az - 1.35],
+                [strip_x + arch_c - 2.6, 12.2, az + 1.35],
+                3.0,
+            ));
+            static_boxes.push(StaticCityBox::new(
+                MaterialId::ArtDecoStucco,
+                [strip_x + arch_c + 2.6, 10.6, az - 1.35],
+                [strip_x + arch_c + 4.4, 12.2, az + 1.35],
+                3.0,
+            ));
+        }
+        static_boxes.push(StaticCityBox::new(
+            MaterialId::MarblePlaza,
+            [strip_x - 13.0, 15.6, az - 1.75],
+            [strip_x + 13.0, 16.6, az + 1.75],
             4.0,
         ));
         static_boxes.push(StaticCityBox::new(
-            neon_mat,
-            [strip_x - 11.8, 9.3, az - 1.7],
-            [strip_x + 11.8, 10.2, az + 1.7],
-            4.0,
+            MaterialId::NeonCyan,
+            [strip_x - 11.4, 9.2, az - 1.55],
+            [strip_x + 11.4, 9.65, az + 1.55],
+            3.0,
         ));
+        for &cab_x in &[-8.5_f32, -2.8_f32, 2.8_f32, 8.5_f32] {
+            static_boxes.push(StaticCityBox::new(
+                MaterialId::ChromeAlloy,
+                [strip_x + cab_x - 0.12, 9.65, az - 0.12],
+                [strip_x + cab_x + 0.12, 15.6, az + 0.12],
+                2.0,
+            ));
+        }
         street_lights.push(StreetLightNode::new(
             [strip_x, 9.0, az],
-            light_col,
-            20.0,
-            50.0,
-            false,
+            [1.0, 0.80, 0.48],
+            13.0,
+            44.0,
+            true,
         ));
     }
     let sign_z: f32 = -1040.0;
     let base_y: f32 = 2.0;
+    let center_x: f32 = -192.0;
     static_boxes.push(StaticCityBox::new(
         MaterialId::SidewalkConcrete,
         [-278.0, 0.0, sign_z - 5.0],
         [-106.0, base_y, sign_z + 5.0],
         6.0,
     ));
-    let vx: f32 = -252.0;
     static_boxes.push(StaticCityBox::new(
         MaterialId::MarblePlaza,
-        [vx - 11.0, base_y + 11.0, sign_z - 1.8],
-        [vx - 6.0, base_y + 22.0, sign_z + 1.8],
+        [-278.0, base_y, sign_z + 4.0],
+        [-106.0, base_y + 1.3, sign_z + 5.0],
         4.0,
+    ));
+    for &(wing_x0, wing_x1) in &[(-270.0_f32, -210.0_f32), (-174.0_f32, -114.0_f32)] {
+        static_boxes.push(StaticCityBox::new(
+            MaterialId::BrickWarehouse,
+            [wing_x0, base_y, sign_z - 4.2],
+            [wing_x1, base_y + 8.5, sign_z - 2.0],
+            5.0,
+        ));
+        for step in 0..5_usize {
+            let col_x: f32 = wing_x0 + 4.0 + step as f32 * 13.0;
+            static_boxes.push(StaticCityBox::new(
+                MaterialId::ArtDecoStucco,
+                [col_x - 0.9, base_y, sign_z + 1.6],
+                [col_x + 0.9, base_y + 8.5, sign_z + 3.4],
+                3.0,
+            ));
+        }
+        static_boxes.push(StaticCityBox::new(
+            MaterialId::MarblePlaza,
+            [wing_x0 - 1.0, base_y + 8.5, sign_z - 4.6],
+            [wing_x1 + 1.0, base_y + 9.6, sign_z + 3.8],
+            4.0,
+        ));
+        static_boxes.push(StaticCityBox::new(
+            MaterialId::NeonCyan,
+            [wing_x0 - 0.5, base_y + 9.6, sign_z - 4.2],
+            [wing_x1 + 0.5, base_y + 11.2, sign_z + 3.4],
+            4.0,
+        ));
+    }
+    static_boxes.push(StaticCityBox::new(
+        MaterialId::ArtDecoStucco,
+        [center_x - 14.0, base_y, sign_z - 4.6],
+        [center_x + 14.0, base_y + 15.5, sign_z + 4.4],
+        4.5,
     ));
     static_boxes.push(StaticCityBox::new(
         MaterialId::MarblePlaza,
-        [vx - 7.5, base_y + 4.0, sign_z - 1.8],
-        [vx - 2.5, base_y + 13.0, sign_z + 1.8],
+        [center_x - 14.8, base_y + 15.5, sign_z - 4.9],
+        [center_x + 14.8, base_y + 16.6, sign_z + 4.8],
         4.0,
     ));
     static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
-        [vx - 3.5, base_y, sign_z - 1.8],
-        [vx + 3.5, base_y + 6.0, sign_z + 1.8],
+        MaterialId::ArtDecoStucco,
+        [center_x - 8.5, base_y + 16.6, sign_z - 3.6],
+        [center_x + 8.5, base_y + 20.4, sign_z + 3.6],
         4.0,
     ));
     static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
-        [vx + 2.5, base_y + 4.0, sign_z - 1.8],
-        [vx + 7.5, base_y + 13.0, sign_z + 1.8],
-        4.0,
+        MaterialId::CarGlass,
+        [center_x - 4.2, base_y + 11.2, sign_z + 4.2],
+        [center_x + 4.2, base_y + 14.8, sign_z + 4.7],
+        2.5,
     ));
     static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
-        [vx + 6.0, base_y + 11.0, sign_z - 1.8],
-        [vx + 11.0, base_y + 22.0, sign_z + 1.8],
-        4.0,
-    ));
-    let ix: f32 = -212.0;
-    static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
-        [ix - 3.2, base_y, sign_z - 1.8],
-        [ix + 3.2, base_y + 22.0, sign_z + 1.8],
-        4.0,
-    ));
-    let cx_l: f32 = -172.0;
-    static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
-        [cx_l - 9.5, base_y, sign_z - 1.8],
-        [cx_l - 4.0, base_y + 22.0, sign_z + 1.8],
-        4.0,
+        MaterialId::NeonGold,
+        [center_x - 2.6, base_y + 17.2, sign_z - 2.6],
+        [center_x + 2.6, base_y + 19.8, sign_z + 3.9],
+        2.0,
     ));
     static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
-        [cx_l - 9.5, base_y + 17.2, sign_z - 1.8],
-        [cx_l + 9.5, base_y + 22.0, sign_z + 1.8],
-        4.0,
-    ));
-    static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
-        [cx_l - 9.5, base_y, sign_z - 1.8],
-        [cx_l + 9.5, base_y + 4.8, sign_z + 1.8],
-        4.0,
-    ));
-    let ex: f32 = -132.0;
-    static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
-        [ex - 9.5, base_y, sign_z - 1.8],
-        [ex - 4.0, base_y + 22.0, sign_z + 1.8],
-        4.0,
-    ));
-    static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
-        [ex - 9.5, base_y + 17.2, sign_z - 1.8],
-        [ex + 9.5, base_y + 22.0, sign_z + 1.8],
-        4.0,
-    ));
-    static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
-        [ex - 9.5, base_y + 8.8, sign_z - 1.8],
-        [ex + 7.0, base_y + 13.2, sign_z + 1.8],
-        4.0,
-    ));
-    static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
-        [ex - 9.5, base_y, sign_z - 1.8],
-        [ex + 9.5, base_y + 4.8, sign_z + 1.8],
-        4.0,
+        MaterialId::NeonCyan,
+        [center_x - 9.2, base_y + 20.4, sign_z - 4.0],
+        [center_x + 9.2, base_y + 22.0, sign_z + 4.0],
+        3.5,
     ));
     push_collider(
         colliders,
@@ -1290,18 +1403,18 @@ fn add_neon_archways_and_vinewood_sign(
         [-278.0, 0.0, sign_z - 5.0],
         [-106.0, base_y + 22.0, sign_z + 5.0],
     );
-    for &lx in &[vx, ix, cx_l, ex] {
+    for &lx in &[-240.0_f32, center_x, -144.0_f32] {
         street_lights.push(StreetLightNode::new(
-            [lx, base_y + 14.0, sign_z + 9.0],
-            [1.0, 0.88, 0.56],
-            22.0,
-            64.0,
-            false,
+            [lx, base_y + 13.0, sign_z + 8.0],
+            [1.0, 0.80, 0.48],
+            14.0,
+            52.0,
+            true,
         ));
     }
 }
 
-/// Builds the 24 collectible open-world [`WorldPickup`] placements distributed across Vice Coast landmarks.
+/// Builds the 24 collectible open-world [`WorldPickup`] placements distributed across Manhattan landmarks.
 ///
 /// # Returns
 ///
@@ -1406,14 +1519,14 @@ fn build_city_chunks(
     chunks
 }
 
-/// Builds the complete 3072m x 3072m Vice Coast open world with 10 districts, landmarks, spatial chunks, traffic signals, and pickups.
+/// Builds the complete 3072m x 3072m contemporary Manhattan open world with 10 districts, landmarks, spatial chunks, traffic signals, and pickups.
 ///
 /// # Returns
 ///
 /// - `CityWorld` - Generated city layout ready for rendering and physics.
 pub(crate) fn build_city_world() -> CityWorld {
     let mut seed: u64 = 0x5649_4345_3072_u64;
-    let mut static_boxes: Vec<StaticCityBox> = Vec::with_capacity(1024);
+    let mut static_boxes: Vec<StaticCityBox> = Vec::with_capacity(1152);
     let mut buildings: Vec<BuildingInstance> = Vec::with_capacity(440);
     let mut props: Vec<PropInstance> = Vec::with_capacity(1100);
     let mut initial_street_props: Vec<StreetProp> = Vec::with_capacity(280);
@@ -1446,7 +1559,7 @@ pub(crate) fn build_city_world() -> CityWorld {
         MaterialId::BeachSand,
         [BEACH_START_X, -0.5, -CITY_HALF_EXTENT],
         [OCEAN_START_X + 24.0, 0.14, CITY_HALF_EXTENT],
-        10.0,
+        6.0,
     ));
     static_boxes.push(StaticCityBox::new(
         MaterialId::OceanWater,
@@ -1482,14 +1595,14 @@ pub(crate) fn build_city_world() -> CityWorld {
                 [bollard_x, 0.72, pier_z - 6.1],
                 0.0,
                 [0.34, 0.62, 0.34],
-                [0.22, 0.24, 0.28, 1.0],
+                [0.14, 0.15, 0.17, 1.0],
             ));
             initial_street_props.push(make_street_prop(
                 StreetPropKind::Bollard,
                 [bollard_x, 0.72, pier_z + 6.1],
                 0.0,
                 [0.34, 0.62, 0.34],
-                [0.22, 0.24, 0.28, 1.0],
+                [0.14, 0.15, 0.17, 1.0],
             ));
         }
     }
@@ -1536,6 +1649,33 @@ pub(crate) fn build_city_world() -> CityWorld {
             [x0, deck_y, 13.0],
             [x1, deck_y + 1.8, 15.5],
         );
+        if seg == 5 {
+            let tower_x: f32 = x0 + 14.5;
+            static_boxes.push(StaticCityBox::new(
+                MaterialId::ArtDecoStucco,
+                [tower_x - 1.8, deck_y + 1.05, -15.5],
+                [tower_x + 1.8, deck_y + 18.5, -13.0],
+                4.0,
+            ));
+            static_boxes.push(StaticCityBox::new(
+                MaterialId::ArtDecoStucco,
+                [tower_x - 1.8, deck_y + 1.05, 13.0],
+                [tower_x + 1.8, deck_y + 18.5, 15.5],
+                4.0,
+            ));
+            static_boxes.push(StaticCityBox::new(
+                MaterialId::ArtDecoStucco,
+                [tower_x - 1.6, deck_y + 13.8, -15.5],
+                [tower_x + 1.6, deck_y + 18.5, 15.5],
+                4.0,
+            ));
+            static_boxes.push(StaticCityBox::new(
+                MaterialId::MarblePlaza,
+                [tower_x - 2.1, deck_y + 18.5, -15.9],
+                [tower_x + 2.1, deck_y + 19.6, 15.9],
+                4.0,
+            ));
+        }
         if seg % 2 == 1 {
             props.push(PropInstance::new(
                 MeshAssetId::StreetLamp,
@@ -1551,7 +1691,7 @@ pub(crate) fn build_city_world() -> CityWorld {
             );
             street_lights.push(StreetLightNode::new(
                 [x0 + 14.0, deck_y + 7.5, -13.8],
-                [1.0, 0.82, 0.52],
+                [1.0, 0.80, 0.48],
                 10.0,
                 38.0,
                 true,
@@ -1562,7 +1702,7 @@ pub(crate) fn build_city_world() -> CityWorld {
         MaterialId::BeachSand,
         [972.0, -0.6, -276.0],
         [1396.0, 0.24, 276.0],
-        10.0,
+        6.0,
     ));
     static_boxes.push(StaticCityBox::new(
         MaterialId::ParkGrass,
@@ -1583,7 +1723,7 @@ pub(crate) fn build_city_world() -> CityWorld {
         8.0,
     ));
     static_boxes.push(StaticCityBox::new(
-        MaterialId::MarblePlaza,
+        MaterialId::SidewalkConcrete,
         [1146.0, SIDEWALK_HEIGHT + 0.12, -34.0],
         [1214.0, SIDEWALK_HEIGHT + 0.36, 34.0],
         6.0,
@@ -1622,13 +1762,13 @@ pub(crate) fn build_city_world() -> CityWorld {
             MaterialId::AsphaltRoad,
             [urban_min_x - 36.0, 0.0, rc - ROAD_HALF_WIDTH],
             [urban_max_x + 48.0, 0.20, rc + ROAD_HALF_WIDTH],
-            8.0,
+            ROAD_WIDTH,
         ));
         static_boxes.push(StaticCityBox::new(
             MaterialId::AsphaltRoad,
             [rc - ROAD_HALF_WIDTH, 0.0, urban_min_z - 36.0],
             [rc + ROAD_HALF_WIDTH, 0.20, urban_max_z + 36.0],
-            8.0,
+            ROAD_WIDTH,
         ));
         road_lanes.push(RoadLane::new(true, rc + 4.2, 1.0, urban_min_x, urban_max_x));
         road_lanes.push(RoadLane::new(
@@ -1653,13 +1793,43 @@ pub(crate) fn build_city_world() -> CityWorld {
             urban_max_z,
         ));
     }
+    for &sz in &[-120.0_f32, -72.0, -28.0, 28.0, 72.0, 120.0, 168.0] {
+        for &side in &[-1.0_f32, 1.0_f32] {
+            let sx: f32 = side * (ROAD_HALF_WIDTH + 2.4);
+            street_lights.push(StreetLightNode::new(
+                [sx, 3.8, sz],
+                [1.0, 0.78, 0.44],
+                16.0,
+                28.0,
+                true,
+            ));
+            if (sz - 28.0).abs() > 8.0 {
+                props.push(PropInstance::new(
+                    MeshAssetId::PalmTree,
+                    [side * (ROAD_HALF_WIDTH + 3.2), SIDEWALK_HEIGHT, sz + 14.0],
+                    (sz * 0.13 + side) % TAU,
+                    0.92,
+                ));
+                push_collider(
+                    &mut colliders,
+                    &mut collider_grid,
+                    [side * (ROAD_HALF_WIDTH + 3.2) - 0.45, 0.0, sz + 14.0 - 0.45],
+                    [
+                        side * (ROAD_HALF_WIDTH + 3.2) + 0.45,
+                        SIDEWALK_HEIGHT + 8.5,
+                        sz + 14.0 + 0.45,
+                    ],
+                );
+            }
+        }
+    }
     for &rx in &road_coords {
         for &rz in &road_coords {
             static_boxes.push(StaticCityBox::new(
                 MaterialId::AsphaltCrosswalk,
                 [rx - ROAD_HALF_WIDTH, 0.01, rz - ROAD_HALF_WIDTH],
                 [rx + ROAD_HALF_WIDTH, 0.21, rz + ROAD_HALF_WIDTH],
-                8.0,
+                ROAD_WIDTH,
             ));
             let lamp_x: f32 = rx + ROAD_HALF_WIDTH + 1.8;
             let lamp_z: f32 = rz + ROAD_HALF_WIDTH + 1.8;
@@ -1674,8 +1844,8 @@ pub(crate) fn build_city_world() -> CityWorld {
                 ));
                 street_lights.push(StreetLightNode::new(
                     [lamp_x, 7.6, lamp_z],
-                    [1.0, 0.84, 0.56],
-                    9.0,
+                    [1.0, 0.80, 0.48],
+                    9.5,
                     36.0,
                     true,
                 ));
@@ -1718,7 +1888,7 @@ pub(crate) fn build_city_world() -> CityWorld {
                     ],
                     0.0,
                     [0.38, 0.90, 0.38],
-                    [0.92, 0.16, 0.12, 1.0],
+                    [0.54, 0.12, 0.09, 1.0],
                 ));
                 initial_street_props.push(make_street_prop(
                     StreetPropKind::TrafficCone,
@@ -1729,7 +1899,7 @@ pub(crate) fn build_city_world() -> CityWorld {
                     ],
                     0.4,
                     [0.46, 0.64, 0.46],
-                    [1.0, 0.48, 0.05, 1.0],
+                    [0.72, 0.24, 0.04, 1.0],
                 ));
             }
         }
@@ -1781,8 +1951,8 @@ pub(crate) fn build_city_world() -> CityWorld {
                     let sz: f32 = cz + 20.0;
                     let cmat: MaterialId = match stack {
                         0 => MaterialId::CarPaintCrimson,
-                        1 => MaterialId::CarPaintCyan,
-                        _ => MaterialId::CarPaintGold,
+                        1 => MaterialId::NeonCyan,
+                        _ => MaterialId::CarPaintCyan,
                     };
                     static_boxes.push(StaticCityBox::new(
                         cmat,
@@ -1817,17 +1987,12 @@ pub(crate) fn build_city_world() -> CityWorld {
                 if matches!(dist, District::NeonStrip | District::Downtown)
                     && next_rng(&mut seed) < 0.42
                 {
-                    let neon_col: [f32; 3] = if next_rng(&mut seed) < 0.5 {
-                        [1.0, 0.14, 0.64]
-                    } else {
-                        [0.08, 0.92, 1.0]
-                    };
                     street_lights.push(StreetLightNode::new(
-                        [px, SIDEWALK_HEIGHT + 12.0, pz + foot_d * 0.5 + 2.5],
-                        neon_col,
-                        14.0,
-                        42.0,
-                        false,
+                        [px, SIDEWALK_HEIGHT + 6.5, pz + foot_d * 0.5 + 2.5],
+                        [1.0, 0.78, 0.44],
+                        10.5,
+                        34.0,
+                        true,
                     ));
                 }
             }
@@ -1892,7 +2057,7 @@ pub(crate) fn build_city_world() -> CityWorld {
         [-420.0, 0.22, 520.0],
         [82.0, 32.0, 40.0],
         0.0,
-        [0.92, 0.96, 1.0, 1.0],
+        [0.94, 0.95, 0.96, 1.0],
     ));
     push_collider(
         &mut colliders,
@@ -1905,7 +2070,7 @@ pub(crate) fn build_city_world() -> CityWorld {
         [-360.0, 0.22, 660.0],
         [20.0, 72.0, 20.0],
         0.0,
-        [0.95, 0.95, 0.98, 1.0],
+        [0.94, 0.94, 0.96, 1.0],
     ));
     push_collider(
         &mut colliders,
@@ -1924,7 +2089,7 @@ pub(crate) fn build_city_world() -> CityWorld {
         [-1140.0, 0.22, -220.0],
         [52.0, 26.0, 36.0],
         0.0,
-        [0.72, 0.76, 0.70, 1.0],
+        [0.82, 0.83, 0.80, 1.0],
     ));
     push_collider(
         &mut colliders,

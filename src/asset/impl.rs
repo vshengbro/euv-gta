@@ -18,11 +18,11 @@ impl AssetMeshLibrary {
     ///
     /// # Arguments
     ///
-    /// - `&CityWorld` - Generated Vice Coast metropolis world to bake into static GPU buffers.
+    /// - `&CityWorld` - Generated Manhattan metropolis world to bake into static GPU buffers.
     ///
     /// # Returns
     ///
-    /// - `Self` - Resident GPU mesh library ready for zero-copy instanced Metal rendering.
+    /// - `Self` - Resident GPU mesh library ready for zero-copy instanced GPU rendering.
     pub fn build(city: &CityWorld) -> Self {
         build_asset_mesh_library(city)
     }
@@ -46,6 +46,7 @@ impl MeshPrototype {
     /// Borrows the optional skeletal rig without cloning its joint palette.
     ///
     /// # Returns
+    ///
     /// - `Option<&CharacterSkeletonRig>` - Imported humanoid rig, when this prototype is skinned.
     pub fn try_get_skeleton(&self) -> Option<&CharacterSkeletonRig> {
         self.skeleton.as_ref()

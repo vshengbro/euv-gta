@@ -86,17 +86,17 @@ pub const CHEAT_TAB_PHOTO: &str = "Photo Mode";
 /// Photo filter display name: Natural.
 pub const PHOTO_FILTER_NATURAL: &str = "Natural";
 
-/// Photo filter display name: Vice Neon.
-pub const PHOTO_FILTER_VICE_NEON: &str = "Vice Neon";
+/// Photo filter display name: Twilight Blue.
+pub const PHOTO_FILTER_VICE_NEON: &str = "Twilight Blue";
 
-/// Photo filter display name: Golden Cinema.
-pub const PHOTO_FILTER_GOLDEN_CINEMA: &str = "Golden Cinema";
+/// Photo filter display name: Golden Hour.
+pub const PHOTO_FILTER_GOLDEN_CINEMA: &str = "Golden Hour";
 
-/// Photo filter display name: Noir.
-pub const PHOTO_FILTER_NOIR: &str = "Noir";
+/// Photo filter display name: Monochrome Noir.
+pub const PHOTO_FILTER_NOIR: &str = "Monochrome Noir";
 
-/// Photo filter display name: Vaporwave.
-pub const PHOTO_FILTER_VAPORWAVE: &str = "Vaporwave";
+/// Photo filter display name: Editorial Film.
+pub const PHOTO_FILTER_VAPORWAVE: &str = "Editorial Film";
 
 /// Complete table of 27 classic real-time GTA cheat codes `(code, action, toast_label)`.
 pub const CLASSIC_CHEAT_CODES: [(&str, CheatAction, &str); 27] = [
@@ -200,17 +200,17 @@ pub const CLASSIC_CHEAT_CODES: [(&str, CheatAction, &str); 27] = [
     (
         "SUNNY",
         CheatAction::SetWeather(WeatherKind::Clear),
-        "SUNNY: Clear Tropical Skies",
+        "SUNNY: Crisp Afternoon Skies",
     ),
     (
         "STORM",
         CheatAction::SetWeather(WeatherKind::Thunderstorm),
-        "STORM: Tropical Thunderstorm",
+        "STORM: Atlantic Thunderstorm",
     ),
     (
         "NIGHT",
         CheatAction::SetTimeHour(22.5),
-        "NIGHT: Neon Midnight Set",
+        "NIGHT: Manhattan Night Set",
     ),
     (
         "NOON",
@@ -229,20 +229,20 @@ pub const CLASSIC_CHEAT_CODES: [(&str, CheatAction, &str); 27] = [
     ),
 ];
 
-/// Ordered display labels for the 12 iconic Vice Coast fast-travel landmarks (`TeleportLandmark(0..12)`).
+/// Ordered display labels for the 12 iconic Manhattan fast-travel landmarks (`TeleportLandmark(0..12)`).
 pub const CHEAT_LANDMARK_NAMES: [&str; 12] = [
-    "Downtown Fountain Plaza",
-    "Elevated Highway Overpass",
-    "Neon Strip Archway",
-    "Vice Beach Lifeguard Pier",
-    "Ocean Lighthouse",
-    "Starfish Resort Villa",
-    "Harbor Gantry Docks",
-    "Palm Hills Estates",
-    "Vinewood Sign Overlook",
-    "Sunset Airport Terminal",
-    "Coastal Highway Vista",
-    "Fort Vice Airbase",
+    "Midtown Fountain Plaza",
+    "FDR Elevated Overpass",
+    "Brooklyn Bridge Portal",
+    "Hudson Waterfront Pier",
+    "Harbor Point Lighthouse",
+    "Governors Island Plaza",
+    "Red Hook Container Docks",
+    "Upper West Townhouses",
+    "Central Park Belvedere",
+    "LaGuardia Terminal",
+    "FDR River Vista",
+    "Fort Hamilton Base",
 ];
 
 /// Trainer label: Toggle God Mode.
@@ -273,28 +273,28 @@ pub(crate) const ITEM_SPAWN_LAMBO: &str = "Spawn Supercar (Lambo)";
 pub(crate) const ITEM_SPAWN_MUSTANG: &str = "Spawn Muscle Car (Mustang)";
 
 /// Trainer label: Spawn Police Cruiser.
-pub(crate) const ITEM_SPAWN_POLICE: &str = "Spawn Police Interceptor";
+pub(crate) const ITEM_SPAWN_POLICE: &str = "Spawn NYPD Interceptor";
 
 /// Trainer label: Spawn Sport Bike.
-pub(crate) const ITEM_SPAWN_BIKE: &str = "Spawn Sport Bike";
+pub(crate) const ITEM_SPAWN_BIKE: &str = "Spawn Urban Moto";
 
 /// Trainer label: Spawn Heavy Truck.
-pub(crate) const ITEM_SPAWN_TRUCK: &str = "Spawn Heavy Truck";
+pub(crate) const ITEM_SPAWN_TRUCK: &str = "Spawn Freight Hauler";
 
 /// Trainer label: Spawn Attack Helicopter.
-pub(crate) const ITEM_SPAWN_HELI: &str = "Spawn Attack Helicopter";
+pub(crate) const ITEM_SPAWN_HELI: &str = "Spawn Air Chopper";
 
 /// Trainer label: Spawn Speedboat.
-pub(crate) const ITEM_SPAWN_BOAT: &str = "Spawn Ocean Speedboat";
+pub(crate) const ITEM_SPAWN_BOAT: &str = "Spawn Hudson Speedboat";
 
 /// Trainer label: Spawn Sedan.
-pub(crate) const ITEM_SPAWN_SEDAN: &str = "Spawn Street Sedan";
+pub(crate) const ITEM_SPAWN_SEDAN: &str = "Spawn NYC Medallion Cab";
 
 /// Trainer label: Spawn Coupe.
-pub(crate) const ITEM_SPAWN_COUPE: &str = "Spawn Coastal Coupe";
+pub(crate) const ITEM_SPAWN_COUPE: &str = "Spawn Midtown Coupe";
 
 /// Trainer label: Spawn SUV.
-pub(crate) const ITEM_SPAWN_SUV: &str = "Spawn Heavy SUV";
+pub(crate) const ITEM_SPAWN_SUV: &str = "Spawn Executive SUV";
 
 /// Trainer label: Repair and Boost Vehicle.
 pub(crate) const ITEM_REPAIR_BOOST: &str = "Repair & Nitro Boost Vehicle";
@@ -312,34 +312,34 @@ pub(crate) const ITEM_NO_RELOAD: &str = "Infinite Ammo / No Reload";
 pub(crate) const ITEM_MAX_CASH: &str = "Grant +$250,000 Cash";
 
 /// Trainer label: Weather Clear.
-pub(crate) const ITEM_WEATHER_CLEAR: &str = "Weather: Clear Skies";
+pub(crate) const ITEM_WEATHER_CLEAR: &str = "Weather: Crisp Afternoon";
 
 /// Trainer label: Weather Cloudy.
-pub(crate) const ITEM_WEATHER_CLOUDY: &str = "Weather: Marine Clouds";
+pub(crate) const ITEM_WEATHER_CLOUDY: &str = "Weather: Overcast Sky";
 
 /// Trainer label: Weather Sunset Haze.
-pub(crate) const ITEM_WEATHER_HAZE: &str = "Weather: Golden Sunset Haze";
+pub(crate) const ITEM_WEATHER_HAZE: &str = "Weather: Golden Hour";
 
 /// Trainer label: Weather Rain.
-pub(crate) const ITEM_WEATHER_RAIN: &str = "Weather: Tropical Rain";
+pub(crate) const ITEM_WEATHER_RAIN: &str = "Weather: City Rain";
 
 /// Trainer label: Weather Thunderstorm.
 pub(crate) const ITEM_WEATHER_STORM: &str = "Weather: Thunderstorm";
 
 /// Trainer label: Weather Fog.
-pub(crate) const ITEM_WEATHER_FOG: &str = "Weather: Coastal Fog";
+pub(crate) const ITEM_WEATHER_FOG: &str = "Weather: Harbor Fog";
 
 /// Trainer label: Time Sunrise.
-pub(crate) const ITEM_TIME_SUNRISE: &str = "Time: Sunrise (06:30)";
+pub(crate) const ITEM_TIME_SUNRISE: &str = "Time: Dawn (06:30)";
 
 /// Trainer label: Time Noon.
-pub(crate) const ITEM_TIME_NOON: &str = "Time: High Noon (12:30)";
+pub(crate) const ITEM_TIME_NOON: &str = "Time: Midday (12:30)";
 
 /// Trainer label: Time Golden Hour.
 pub(crate) const ITEM_TIME_GOLDEN: &str = "Time: Golden Hour (18:00)";
 
 /// Trainer label: Time Midnight.
-pub(crate) const ITEM_TIME_NIGHT: &str = "Time: Neon Midnight (22:30)";
+pub(crate) const ITEM_TIME_NIGHT: &str = "Time: Manhattan Night (22:30)";
 
 /// Trainer label: Freeze Time of Day.
 pub(crate) const ITEM_FREEZE_TIME: &str = "Freeze Time of Day";

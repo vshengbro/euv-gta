@@ -28,7 +28,7 @@ impl GpuCityRenderer {
     ///
     /// # Arguments
     ///
-    /// - `&CityWorld` - Generated 3072m Vice Coast city world.
+    /// - `&CityWorld` - Generated 3072m Manhattan city world.
     /// - `bool` - When `true`, skips expensive 512x512 CPU texture synthesis for headless tests.
     ///
     /// # Returns
@@ -322,7 +322,7 @@ impl GpuCityRenderer {
         idx
     }
 
-    /// Submits a zero-copy GPU-instanced, chunk-culled PBR pass for the entire 3072m Vice Coast world.
+    /// Submits a zero-copy GPU-instanced, chunk-culled PBR pass for the entire 3072m Manhattan world.
     ///
     /// # Arguments
     ///
@@ -373,7 +373,8 @@ impl GpuCityRenderer {
             params.get_lightning_flash(),
         );
         let filter: PhotoFilter = params.get_photo_filter();
-        let is_night: bool = !(0.24..=0.69).contains(&params.get_time_of_day());
+        let night_glow: f32 = compute_night_glow(params.get_time_of_day());
+        let is_night: bool = night_glow > 0.15;
         let ldx: f32 = eye[0] - self.get_cached_lights_eye()[0];
         let ldy: f32 = eye[1] - self.get_cached_lights_eye()[1];
         let ldz: f32 = eye[2] - self.get_cached_lights_eye()[2];
@@ -467,14 +468,37 @@ impl GpuCityRenderer {
         let mut frame_materials: Vec<GpuMaterialData3D> = take(pbr.get_mut_materials());
         frame_materials.clear();
         frame_materials.extend_from_slice(self.get_base_materials());
+        let window_scale: f32 = 0.04 + 0.96 * night_glow;
+        for mat_id in [
+            MaterialId::GlassSkyscraper,
+            MaterialId::ArtDecoStucco,
+            MaterialId::BrickWarehouse,
+            MaterialId::MarblePlaza,
+        ] {
+            if let Some(m) = frame_materials.get_mut(mat_id.index()) {
+                let mut em: [f32; 4] = m.get_emissive_alpha_cutoff();
+                em[0] *= window_scale;
+                em[1] *= window_scale;
+                em[2] *= window_scale;
+                m.set_emissive_alpha_cutoff(em);
+            }
+        }
+        let lamp_scale: f32 = 0.10 + 0.90 * night_glow;
+        if let Some(m) = frame_materials.get_mut(MaterialId::NeonGold.index()) {
+            let mut em: [f32; 4] = m.get_emissive_alpha_cutoff();
+            em[0] *= lamp_scale;
+            em[1] *= lamp_scale;
+            em[2] *= lamp_scale;
+            m.set_emissive_alpha_cutoff(em);
+        }
         let wetness: f32 = atmo.get_wetness();
-        if wetness > 0.05 {
-            for mat_id in [
-                MaterialId::AsphaltRoad,
-                MaterialId::AsphaltCrosswalk,
-                MaterialId::SidewalkConcrete,
-            ] {
-                if let Some(m) = frame_materials.get_mut(mat_id.index()) {
+        for mat_id in [
+            MaterialId::AsphaltRoad,
+            MaterialId::AsphaltCrosswalk,
+            MaterialId::SidewalkConcrete,
+        ] {
+            if let Some(m) = frame_materials.get_mut(mat_id.index()) {
+                if wetness > 0.05 {
                     let mut p0: [f32; 4] = m.get_pbr_ior_specular();
                     p0[1] = (p0[1] * (1.0 - wetness * 0.78)).max(0.10);
                     m.set_pbr_ior_specular(p0);
@@ -484,6 +508,10 @@ impl GpuCityRenderer {
                     let mut cc: [f32; 4] = m.get_clearcoat_normal_occ_trans();
                     cc[0] = 0.06;
                     m.set_clearcoat_normal_occ_trans(cc);
+                } else {
+                    let mut sc: [f32; 4] = m.get_specular_color_clearcoat();
+                    sc[3] = 0.0;
+                    m.set_specular_color_clearcoat(sc);
                 }
             }
         }
@@ -597,14 +625,14 @@ impl GpuCityRenderer {
         let sig_green_mat: u32 = Self::resolve_color_mat(
             &mut frame_materials,
             &mut color_cache,
-            [0.12, 0.98, 0.34],
-            3.2,
+            TRAFFIC_SIGNAL_GREEN_RGB,
+            TRAFFIC_SIGNAL_EMISSIVE,
         );
         let sig_red_mat: u32 = Self::resolve_color_mat(
             &mut frame_materials,
             &mut color_cache,
-            [1.0, 0.14, 0.14],
-            3.2,
+            TRAFFIC_SIGNAL_RED_RGB,
+            TRAFFIC_SIGNAL_EMISSIVE,
         );
         for sig in city.get_traffic_signals() {
             let sp: [f32; 3] = sig.get_pos();
@@ -676,13 +704,13 @@ impl GpuCityRenderer {
                 &mut tri_count,
             );
             let ring_rgb: [f32; 3] = match pickup.get_kind() {
-                PickupKind::Health => [0.16, 0.96, 0.42],
-                PickupKind::Armor => [0.22, 0.66, 1.0],
-                PickupKind::Cash => [1.0, 0.84, 0.18],
-                PickupKind::Nitro => [0.14, 0.92, 1.0],
+                PickupKind::Health => [0.22, 0.72, 0.38],
+                PickupKind::Armor => [0.32, 0.56, 0.82],
+                PickupKind::Cash => [0.92, 0.78, 0.36],
+                PickupKind::Nitro => [0.95, 0.82, 0.48],
             };
             let ring_mat: u32 =
-                Self::resolve_color_mat(&mut frame_materials, &mut color_cache, ring_rgb, 2.8);
+                Self::resolve_color_mat(&mut frame_materials, &mut color_cache, ring_rgb, 1.25);
             let ring_m: [f32; 16] =
                 trs_mat4([pp[0], pp[1] + 0.12, pp[2]], -bob_t, [1.25, 0.08, 1.25]);
             self.queue_box(ring_m, ring_mat, false, &mut inst_buckets, &mut tri_count);
@@ -773,41 +801,86 @@ impl GpuCityRenderer {
                 &mut inst_buckets,
             );
         }
+        let svc_ring_mat: u32 = Self::resolve_color_mat(
+            &mut frame_materials,
+            &mut color_cache,
+            SERVICE_RING_RGB,
+            SERVICE_RING_EMISSIVE,
+        );
         for svc in city.get_services() {
             let sp: [f32; 3] = svc.get_pos();
             let d2: f32 = (sp[0] - eye[0]).powi(2) + (sp[2] - eye[2]).powi(2);
             if d2 > prop_cull_sq {
                 continue;
             }
-            let pulse: f32 = 1.0 + (params.get_anim_time() * 3.5).sin() * 0.18;
-            let mat: u32 = MaterialId::NeonCyan.index() as u32;
+            let pulse: f32 = 1.0 + (params.get_anim_time() * 2.4).sin() * 0.10;
             let ring: [f32; 16] = trs_mat4(
-                [sp[0], sp[1] + 0.15, sp[2]],
-                params.get_anim_time(),
-                [2.4 * pulse, 0.14, 2.4 * pulse],
+                [sp[0], sp[1] + 0.08, sp[2]],
+                params.get_anim_time() * 0.4,
+                [2.2 * pulse, 0.06, 2.2 * pulse],
             );
-            self.queue_box(ring, mat, false, &mut inst_buckets, &mut tri_count);
+            self.queue_box(ring, svc_ring_mat, false, &mut inst_buckets, &mut tri_count);
         }
         if let Some(mission) = params.get_active_mission() {
             let tp: [f32; 3] = mission.get_target_pos();
-            let beacon_mat: u32 = MaterialId::NeonPink.index() as u32;
-            let beam: [f32; 16] = trs_mat4(
-                [tp[0], 24.0, tp[2]],
-                params.get_anim_time() * 1.5,
-                [2.0, 48.0, 2.0],
+            let pulse: f32 = 1.0 + (params.get_anim_time() * 2.2).sin() * 0.08;
+            let beacon_mat: u32 = Self::resolve_color_mat(
+                &mut frame_materials,
+                &mut color_cache,
+                MISSION_BEACON_RGB,
+                MISSION_BEACON_EMISSIVE,
             );
-            self.queue_box(beam, beacon_mat, false, &mut inst_buckets, &mut tri_count);
+            let pylon: [f32; 16] = trs_mat4(
+                [tp[0], tp[1] + 14.0, tp[2]],
+                params.get_anim_time() * 0.6,
+                [0.42, 28.0, 0.42],
+            );
+            let ground_ring: [f32; 16] = trs_mat4(
+                [tp[0], tp[1] + 0.10, tp[2]],
+                params.get_anim_time() * 0.5,
+                [2.2 * pulse, 0.08, 2.2 * pulse],
+            );
+            self.queue_box(pylon, beacon_mat, false, &mut inst_buckets, &mut tri_count);
+            self.queue_box(
+                ground_ring,
+                beacon_mat,
+                false,
+                &mut inst_buckets,
+                &mut tri_count,
+            );
         }
         if let Some(wp) = params.get_custom_waypoint() {
-            let wp_mat: u32 = MaterialId::NeonCyan.index() as u32;
-            let beam: [f32; 16] = trs_mat4(
-                [wp[0], 28.0, wp[1]],
-                -params.get_anim_time() * 1.3,
-                [1.4, 56.0, 1.4],
+            let wp_mat: u32 = Self::resolve_color_mat(
+                &mut frame_materials,
+                &mut color_cache,
+                WAYPOINT_BEACON_RGB,
+                WAYPOINT_BEACON_EMISSIVE,
             );
-            self.queue_box(beam, wp_mat, false, &mut inst_buckets, &mut tri_count);
+            let pylon: [f32; 16] = trs_mat4(
+                [wp[0], 16.0, wp[1]],
+                -params.get_anim_time() * 0.5,
+                [0.36, 32.0, 0.36],
+            );
+            let ground_ring: [f32; 16] = trs_mat4(
+                [wp[0], 0.10, wp[1]],
+                -params.get_anim_time() * 0.5,
+                [1.8, 0.08, 1.8],
+            );
+            self.queue_box(pylon, wp_mat, false, &mut inst_buckets, &mut tri_count);
+            self.queue_box(
+                ground_ring,
+                wp_mat,
+                false,
+                &mut inst_buckets,
+                &mut tri_count,
+            );
         }
-        let proj_mat: u32 = MaterialId::NeonGold.index() as u32;
+        let proj_mat: u32 = Self::resolve_color_mat(
+            &mut frame_materials,
+            &mut color_cache,
+            TRACER_WARM_RGB,
+            TRACER_WARM_EMISSIVE,
+        );
         for proj in combat.get_projectiles() {
             let sz: f32 = if proj.get_explosive() { 0.45 } else { 0.18 };
             let m: [f32; 16] = trs_mat4(proj.get_pos(), 0.0, [sz, sz, sz * 2.2]);
@@ -830,8 +903,8 @@ impl GpuCityRenderer {
             let rain_mat: u32 = Self::resolve_color_mat(
                 &mut frame_materials,
                 &mut color_cache,
-                [0.72, 0.84, 0.96],
-                0.35,
+                RAIN_STREAK_RGB,
+                RAIN_STREAK_EMISSIVE,
             );
             let count: usize = (rain_intensity * 90.0 * quality.rain_density_scale()) as usize;
             let t: f32 = params.get_anim_time();
@@ -938,8 +1011,12 @@ impl GpuCityRenderer {
             let lamp_y: f32 = if kind.is_six_wheeler() { 1.12 } else { 0.72 };
             let lamp_x: f32 = if kind.is_motorcycle() { 0.0 } else { hx * 0.62 };
             if headlamps_on {
-                let head_mat: u32 =
-                    Self::resolve_color_mat(materials, cache, [1.0, 0.96, 0.82], 3.4);
+                let head_mat: u32 = Self::resolve_color_mat(
+                    materials,
+                    cache,
+                    HEADLIGHT_LED_RGB,
+                    HEADLIGHT_LED_EMISSIVE,
+                );
                 let head_local_l: [f32; 16] =
                     trs_mat4([-lamp_x, lamp_y, hz + 0.04], 0.0, [0.34, 0.14, 0.10]);
                 self.queue_box(
@@ -962,9 +1039,13 @@ impl GpuCityRenderer {
                 }
             }
             if headlamps_on || v.get_braking() {
-                let brake_em: f32 = if v.get_braking() { 3.9 } else { 1.4 };
+                let brake_em: f32 = if v.get_braking() {
+                    TAILLIGHT_BRAKE_EMISSIVE
+                } else {
+                    TAILLIGHT_IDLE_EMISSIVE
+                };
                 let tail_mat: u32 =
-                    Self::resolve_color_mat(materials, cache, [1.0, 0.08, 0.10], brake_em);
+                    Self::resolve_color_mat(materials, cache, TAILLIGHT_CRIMSON_RGB, brake_em);
                 let tail_local_l: [f32; 16] = trs_mat4(
                     [-lamp_x, lamp_y + 0.06, -hz - 0.04],
                     0.0,
@@ -991,7 +1072,7 @@ impl GpuCityRenderer {
             }
             if v.get_reversing() {
                 let rev_mat: u32 =
-                    Self::resolve_color_mat(materials, cache, [0.95, 0.98, 1.0], 3.2);
+                    Self::resolve_color_mat(materials, cache, HEADLIGHT_LED_RGB, 2.4);
                 let rev_local: [f32; 16] =
                     trs_mat4([0.0, lamp_y - 0.04, -hz - 0.05], 0.0, [0.42, 0.10, 0.08]);
                 self.queue_box(
@@ -1002,42 +1083,21 @@ impl GpuCityRenderer {
                     tri_count,
                 );
             }
-            if headlamps_on
-                && matches!(
-                    kind,
-                    VehicleKind::Lambo | VehicleKind::Mustang | VehicleKind::Bike
-                )
-            {
-                let glow_mat: u32 = if kind == VehicleKind::Lambo {
-                    MaterialId::NeonPink.index() as u32
-                } else {
-                    MaterialId::NeonCyan.index() as u32
-                };
-                let under_local: [f32; 16] =
-                    trs_mat4([0.0, 0.14, 0.0], 0.0, [hx * 1.45, 0.05, hz * 1.35]);
-                self.queue_box(
-                    mat4_mul(body_model, under_local),
-                    glow_mat,
-                    false,
-                    buckets,
-                    tri_count,
-                );
-            }
         }
         if kind == VehicleKind::Police {
             let flash_red: bool = v.get_siren_on() && v.get_siren_phase().sin() >= 0.0;
             let bar_col: [f32; 3] = if !v.get_siren_on() {
-                [0.2, 0.4, 0.8]
+                [0.22, 0.38, 0.62]
             } else if flash_red {
-                [1.0, 0.12, 0.14]
+                [0.92, 0.14, 0.12]
             } else {
-                [0.12, 0.42, 1.0]
+                [0.14, 0.38, 0.92]
             };
             let bar_mat: u32 = Self::resolve_color_mat(
                 materials,
                 cache,
                 bar_col,
-                if v.get_siren_on() { 3.4 } else { 0.2 },
+                if v.get_siren_on() { 2.8 } else { 0.15 },
             );
             let bar_m: [f32; 16] =
                 trs_mat4([vp[0], vp[1] + 1.58, vp[2]], v.get_yaw(), [1.1, 0.16, 0.28]);

@@ -1,8 +1,8 @@
-/// Initial player cash balance in Vice Coast dollars.
+/// Initial player cash balance in Manhattan dollars.
 pub const INITIAL_CASH: u32 = 25_000;
 
-/// Initial time of day (`0.73` = iconic Vice Coast golden sunset entering neon twilight).
-pub const INITIAL_TIME_OF_DAY: f32 = 0.73;
+/// Initial time of day (`0.60` = crisp sunlit Manhattan afternoon ~14:24 with oblique canyon light).
+pub const INITIAL_TIME_OF_DAY: f32 = 0.60;
 
 /// On-foot player walk speed in meters per second.
 pub const PLAYER_WALK_SPEED: f32 = 6.2;
@@ -25,20 +25,26 @@ pub const PICKUP_RESPAWN_SECS: f32 = 35.0;
 /// Horizontal pickup collection radius in meters.
 pub const PICKUP_COLLECT_RADIUS: f32 = 2.8;
 
-pub(crate) const TOAST_WELCOME: &str = "Welcome to Vice Coast! Press F for supercar, Q for Weapon Wheel, HOME/~ for Cheat Trainer, P for Photo Mode.";
+pub(crate) const INITIAL_CAMERA_PITCH_RAD: f32 = -0.12;
+pub(crate) const DEFAULT_GAMEPLAY_FOV_DEG: f32 = 70.0;
+pub(crate) const LOBBY_CAMERA_FOV_DEG: f32 = 66.0;
+pub(crate) const LOBBY_CAMERA_RADIUS: f32 = 215.0;
+pub(crate) const ABILITY_STATE_ACTIVE: &str = "ACTIVATED";
+pub(crate) const ABILITY_STATE_OFF: &str = "OFF";
+pub(crate) const TOAST_WELCOME: &str = "Welcome to Manhattan! Press F for vehicle, Q for Weapon Wheel, HOME/~ for Trainer, P for Photo Mode.";
 pub(crate) const TOAST_PAY_N_SPRAY: &str =
-    "Pay 'n' Spray: Vehicle repaired & Wanted level cleared!";
-pub(crate) const TOAST_AMMU_NATION: &str = "Ammu-Nation: Armor & all weapon ammo restocked!";
+    "Auto Repair Garage: Vehicle restored & Wanted level cleared!";
+pub(crate) const TOAST_AMMU_NATION: &str = "Tactical Armory: Armor & all weapon ammo restocked!";
 pub(crate) const TOAST_SAFEHOUSE: &str = "Safehouse: Health restored, game saved & time +6h.";
-pub(crate) const TOAST_WASTED: &str = "WASTED - Respawned at Oceanview Medical Center (-$500).";
-pub(crate) const TOAST_BUSTED: &str = "BUSTED - Released from Vice PD Precinct (-$750 bail).";
+pub(crate) const TOAST_WASTED: &str = "WASTED - Discharged from Bellevue Medical Center (-$500).";
+pub(crate) const TOAST_BUSTED: &str = "BUSTED - Released from Midtown Precinct (-$750 bail).";
 pub(crate) const TOAST_PARACHUTE: &str = "Parachute Deployed! Steer with WASD to glide safely.";
 pub(crate) const RADIO_STATIONS: [&str; 5] = [
     "Radio OFF",
-    "Flash FM (80s Synthwave)",
-    "V-Rock (Classic Rock)",
-    "Vice Wave (Neon Electro)",
-    "Fever 105 (Funk & Soul)",
+    "WNYC Ambient Jazz",
+    "Hudson Indie FM",
+    "SoHo Lo-Fi Beats",
+    "Midtown Classic Soul",
 ];
 pub(crate) const TOAST_CMD_UNKNOWN: &str =
     "Unknown command. Try /car bike|truck|heli, /wanted 3, /tp beach|island, /god, /cheat, /save";

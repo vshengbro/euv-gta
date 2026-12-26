@@ -2,7 +2,7 @@ use super::*;
 
 /// Inherent implementation of [`ViceScene`].
 impl ViceScene {
-    /// Constructs a complete playable 3072m Vice Coast world starting in the animated 3D Main Lobby.
+    /// Constructs a complete playable 3072m Manhattan world starting in the animated 3D Main Lobby.
     ///
     /// # Arguments
     ///
@@ -20,7 +20,7 @@ impl ViceScene {
         Self::create_with_storage(headless, storage)
     }
 
-    /// Constructs a Vice Coast scene bound to an explicit [`SaveStorage`] backend (for tests or custom directories).
+    /// Constructs a Manhattan scene bound to an explicit [`SaveStorage`] backend (for tests or custom directories).
     ///
     /// # Arguments
     ///
@@ -40,6 +40,7 @@ impl ViceScene {
         let settings: GameSettings = storage.load_settings();
         let save_summaries: [SaveSlotSummary; SAVE_SLOT_COUNT] = storage.slot_summaries();
         let mut input_tracker: GtaInputTracker = GtaInputTracker::create(headless);
+        input_tracker.set_cam_pitch(INITIAL_CAMERA_PITCH_RAD);
         input_tracker.apply_settings(settings.get_mouse_sensitivity(), settings.get_invert_y());
         let audio: AudioEngine = AudioEngine::create(headless);
         audio.apply_settings(
@@ -431,7 +432,7 @@ impl ViceScene {
         }
     }
 
-    /// Evaluates progression milestones and unlocks any newly satisfied Vice Coast achievements.
+    /// Evaluates progression milestones and unlocks any newly satisfied Manhattan achievements.
     fn check_progression_achievements(&mut self) {
         if self.get_cash() >= 50_000 {
             self.unlock_achievement(AchievementId::HighRoller);
@@ -471,6 +472,8 @@ impl ViceScene {
         self.set_player_vel([0.0; 3]);
         self.set_active_vehicle(None);
         self.set_active_modal(MenuModal::None);
+        self.get_mut_input_tracker()
+            .set_cam_pitch(INITIAL_CAMERA_PITCH_RAD);
         self.set_phase(GamePhase::Playing);
         self.lock_pointer_if_desktop();
         self.get_audio().play(SoundEvent::CashChime);
@@ -482,7 +485,7 @@ impl ViceScene {
         ));
     }
 
-    /// Cycles the starting/fast-travel district across all 10 Vice Coast districts.
+    /// Cycles the starting/fast-travel district across all 10 Manhattan districts.
     pub fn cycle_district(&mut self) {
         let cur: District = self.get_start_district();
         let idx: usize = ALL_DISTRICTS
@@ -706,7 +709,7 @@ impl ViceScene {
         }
     }
 
-    /// Executes a typed slash command string against the live Vice Coast simulation.
+    /// Executes a typed slash command string against the live Manhattan simulation.
     ///
     /// # Arguments
     ///
@@ -763,7 +766,7 @@ impl ViceScene {
         }
     }
 
-    /// Launches the next Vice Coast mission and sets up mission-specific entities (including Rampage waves).
+    /// Launches the next Manhattan mission and sets up mission-specific entities (including Rampage waves).
     pub fn start_mission(&mut self) {
         let mission: ActiveMission = self.get_mut_missions().start_next_mission();
         match mission.get_kind() {
@@ -940,18 +943,18 @@ impl ViceScene {
     fn compute_camera(&self) -> CameraParams {
         if self.get_phase() == GamePhase::Lobby {
             let ang: f32 = self.get_anim_time() * 0.13;
-            let rad: f32 = 205.0;
+            let rad: f32 = LOBBY_CAMERA_RADIUS;
             let eye: [f32; 3] = [
                 ang.cos() * rad,
-                66.0 + (ang * 2.0).sin() * 10.0,
+                74.0 + (ang * 2.0).sin() * 8.0,
                 ang.sin() * rad,
             ];
-            let target: [f32; 3] = [0.0, 22.0, 0.0];
+            let target: [f32; 3] = [0.0, 24.0, 0.0];
             let dx: f32 = target[0] - eye[0];
             let dy: f32 = target[1] - eye[1];
             let dz: f32 = target[2] - eye[2];
             let len: f32 = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-4);
-            return CameraParams::new(eye, [dx / len, dy / len, dz / len], 68.0);
+            return CameraParams::new(eye, [dx / len, dy / len, dz / len], LOBBY_CAMERA_FOV_DEG);
         }
         if self.get_cheats().get_photo().get_active() {
             let photo: PhotoModeState = self.get_cheats().get_photo();
@@ -961,7 +964,12 @@ impl ViceScene {
                 photo.get_fov_deg(),
             );
         }
-        let base_fov: f32 = self.get_settings().get_fov_deg().clamp(55.0, 105.0);
+        let raw_fov: f32 = self.get_settings().get_fov_deg();
+        let base_fov: f32 = if (raw_fov - SETTINGS_DEFAULT_FOV_DEG).abs() < 0.1 {
+            DEFAULT_GAMEPLAY_FOV_DEG
+        } else {
+            raw_fov.clamp(55.0, 105.0)
+        };
         let t: f32 = self.get_anim_time();
         let sh: f32 = self.get_screen_shake();
         let shake_yaw: f32 = (t * 68.0).sin() * sh * 0.018;
@@ -993,7 +1001,7 @@ impl ViceScene {
                 let ty: f32 = vp[1] + 1.15 - eye[1];
                 let tz: f32 = vp[2] - eye[2];
                 let len: f32 = (tx * tx + ty * ty + tz * tz).sqrt().max(1e-4);
-                return CameraParams::new(eye, [tx / len, ty / len, tz / len], 62.0);
+                return CameraParams::new(eye, [tx / len, ty / len, tz / len], 66.0);
             }
             let eye: [f32; 3] = match mode {
                 CameraMode::ThirdPerson => {
@@ -2076,7 +2084,7 @@ impl ViceScene {
 
 /// Implements [`GameScene`] for [`ViceScene`].
 impl GameScene for ViceScene {
-    /// Advances Vice Coast lobby, menus, cheats, Photo Mode, physics, AI, combat, missions, persistence, and audio.
+    /// Advances Manhattan lobby, menus, cheats, Photo Mode, physics, AI, combat, missions, persistence, and audio.
     ///
     /// # Arguments
     ///
@@ -2257,11 +2265,12 @@ impl GameScene for ViceScene {
             self.get_mut_profile().toggle_special();
             let active: bool = self.get_profile().get_special_active();
             let ab: &'static str = self.get_profile().get_protagonist().ability_name();
-            self.show_toast(format!(
-                "{}: {}",
-                ab,
-                if active { "ACTIVATED" } else { "OFF" }
-            ));
+            let status: &'static str = if active {
+                ABILITY_STATE_ACTIVE
+            } else {
+                ABILITY_STATE_OFF
+            };
+            self.show_toast(format!("{}: {}", ab, status));
         }
         if GtaInputTracker::is_char_just_pressed(input, 'c') && self.get_active_vehicle().is_none()
         {
@@ -2275,7 +2284,7 @@ impl GameScene for ViceScene {
             self.set_radio_station(next_st);
             self.set_radio_on(next_st > 0);
             let label: &'static str = RADIO_STATIONS[next_st as usize];
-            self.show_toast(format!("Vice FM: {}", label));
+            self.show_toast(format!("NYC FM: {}", label));
         }
         if GtaInputTracker::is_char_just_pressed(input, 'm') {
             self.start_mission();

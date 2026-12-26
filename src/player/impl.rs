@@ -34,9 +34,9 @@ impl Protagonist {
     /// - `[f32; 4]` - Jacket RGBA color.
     pub fn jacket_color(self) -> [f32; 4] {
         match self {
-            Self::Michael => [0.16, 0.24, 0.42, 1.0],
-            Self::Franklin => [0.12, 0.62, 0.34, 1.0],
-            Self::Trevor => [0.76, 0.34, 0.16, 1.0],
+            Self::Michael => [0.16, 0.21, 0.27, 1.0],
+            Self::Franklin => [0.22, 0.29, 0.23, 1.0],
+            Self::Trevor => [0.46, 0.35, 0.26, 1.0],
         }
     }
 
@@ -47,9 +47,9 @@ impl Protagonist {
     /// - `Color` - UI accent color.
     pub fn accent_color(self) -> Color {
         match self {
-            Self::Michael => Color::rgb(78, 178, 255),
-            Self::Franklin => Color::rgb(76, 232, 136),
-            Self::Trevor => Color::rgb(255, 148, 62),
+            Self::Michael => Color::rgb(154, 188, 216),
+            Self::Franklin => Color::rgb(146, 202, 162),
+            Self::Trevor => Color::rgb(255, 210, 122),
         }
     }
 

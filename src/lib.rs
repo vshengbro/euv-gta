@@ -1,9 +1,9 @@
 //! euv-gta
 //!
-//! Native Rust & WebAssembly 3D open-world GTA-style coastal metropolis sandbox
-//! (`EuvGTA: Vice Coast`) powered by the `euv` PBR engine, featuring 512x512 5-map PBR textures,
+//! Native Rust & WebAssembly 3D open-world photorealistic Manhattan architectural urban sandbox
+//! (`EuvGTA: Manhattan`) powered by the `euv` PBR engine, featuring 512x512 5-map PBR textures,
 //! 27 Blender PBR GLB assets plus multi-part procedural vehicles, GPU-instanced chunked rendering,
-//! 32 dynamic GPU lights, 5-star tactical police pursuit AI, built-in Cheat Trainer & Photo Mode,
+//! 32 dynamic GPU lights, 5-star tactical police pursuit AI, built-in Trainer & Photo Mode,
 //! atomic cross-platform save persistence, 12 weapons, and 10 open-world missions.
 
 mod app;

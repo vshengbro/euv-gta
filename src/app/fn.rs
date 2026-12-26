@@ -301,7 +301,7 @@ fn web_dispatch_window_event<F: FnOnce(WindowId) -> WindowEvent>(build: F) {
     });
 }
 
-/// Automatically boots EuvGTA: Vice Coast on WebAssembly at live browser viewport metrics with full pointer and orientation lifecycle handling.
+/// Automatically boots EuvGTA: Manhattan on WebAssembly at live browser viewport metrics with full pointer and orientation lifecycle handling.
 #[wasm_bindgen(start)]
 pub fn euv_gta_web_boot() {
     let Some(win): Option<Window> = window() else {
@@ -330,7 +330,7 @@ pub fn euv_gta_web_boot() {
         Width::Size(Length::Percent(100.0))
         Height::Size(Length::Percent(100.0))
         Flex::Grow(FlexFactor::One)
-        Paint::Background(Color::rgb(12, 10, 22))
+        Paint::Background(Color::rgb(14, 18, 22))
     };
     app.mount(move || host.mount_viewport(viewport_style));
     let Ok(Some(el)) = doc.query_selector(WEB_SELECTOR_CANVAS) else {

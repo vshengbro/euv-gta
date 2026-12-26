@@ -1,16 +1,16 @@
-/// Dynamic Vice Coast meteorological weather preset.
+/// Dynamic Manhattan meteorological weather preset.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum WeatherKind {
-    /// Crisp tropical coastal sunlight and clear skies.
+    /// Crisp sunlit urban afternoon sky with soft aerial perspective haze.
     Clear,
-    /// Soft marine cloud deck with diffused daylight.
+    /// Soft overcast cloud deck with diffused architectural daylight.
     Cloudy,
-    /// Golden tropical atmospheric haze with rich sun scattering.
+    /// Muted warm golden-hour atmospheric haze over the Manhattan skyline.
     SunsetHaze,
-    /// Coastal downpour with rain streaks and mirror-wet asphalt.
+    /// Urban downpour with silver-gray rain streaks and wet reflective asphalt.
     Rain,
-    /// Severe tropical thunderstorm with lightning flashes and heavy rain.
+    /// Heavy metropolitan thunderstorm with lightning flashes and wet streets.
     Thunderstorm,
-    /// Dense coastal ocean mist with reduced visibility.
+    /// Dense Hudson and harbor mist with reduced skyline visibility.
     Fog,
 }

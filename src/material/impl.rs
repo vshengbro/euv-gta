@@ -15,7 +15,7 @@ impl MaterialId {
     ///
     /// # Returns
     ///
-    /// - `bool` - `true` for translucent ocean water.
+    /// - `bool` - `true` for translucent river water.
     pub const fn is_translucent(self) -> bool {
         matches!(self, Self::OceanWater)
     }
@@ -24,14 +24,15 @@ impl MaterialId {
     ///
     /// # Returns
     ///
-    /// - `bool` - `true` for emissive neon panels and lit skyscraper curtain walls.
+    /// - `bool` - `true` for night-lit building windows, crimson taillights, and warm 2700K luminaires.
     pub const fn is_emissive(self) -> bool {
         matches!(
             self,
             Self::GlassSkyscraper
                 | Self::ArtDecoStucco
+                | Self::BrickWarehouse
+                | Self::MarblePlaza
                 | Self::NeonPink
-                | Self::NeonCyan
                 | Self::NeonGold
         )
     }

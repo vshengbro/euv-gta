@@ -1,6 +1,6 @@
 use super::*;
 
-/// Half-extent of the playable Vice Coast metropolis in meters (`3072m x 3072m`).
+/// Half-extent of the playable Manhattan metropolis in meters (`3072m x 3072m`).
 pub const CITY_HALF_EXTENT: f32 = 1536.0;
 
 /// Spatial render chunk grid dimension along each horizontal axis (`16 x 16 = 256` chunks).
@@ -27,98 +27,98 @@ pub const ROAD_HALF_WIDTH: f32 = ROAD_WIDTH * 0.5;
 /// Sidewalk curb height above the asphalt road surface.
 pub const SIDEWALK_HEIGHT: f32 = 0.18;
 
-/// X coordinate where the Vice Beach boardwalk transitions into sandy shoreline.
+/// X coordinate where the Hudson Waterfront esplanade transitions into cobblestone seawall shoreline.
 pub const BEACH_START_X: f32 = 720.0;
 
-/// X coordinate where the turquoise Atlantic ocean begins.
+/// X coordinate where the deep slate-blue Hudson River begins.
 pub const OCEAN_START_X: f32 = 840.0;
 
-/// Ocean water surface elevation in meters.
+/// River water surface elevation in meters.
 pub const WATER_LEVEL_Y: f32 = -0.35;
 
-/// Player starting spawn coordinate in the heart of Downtown / Neon Strip.
+/// Player starting spawn coordinate in the heart of Midtown Core.
 pub const PLAYER_SPAWN_POS: [f32; 3] = [0.0, 0.25, 22.0];
 
-/// District display name: Downtown Financial Core.
-pub const DISTRICT_DOWNTOWN: &str = "Downtown Financial";
+/// District display name: Midtown Core financial and skyscraper canyon.
+pub const DISTRICT_DOWNTOWN: &str = "Midtown Core";
 
-/// District display name: Vice Beach & Boardwalk.
-pub const DISTRICT_VICE_BEACH: &str = "Vice Beach";
+/// District display name: Hudson Waterfront granite esplanade and piers.
+pub const DISTRICT_VICE_BEACH: &str = "Hudson Waterfront";
 
-/// District display name: Neon Strip Entertainment Mile.
-pub const DISTRICT_NEON_STRIP: &str = "Neon Strip";
+/// District display name: SoHo Cast-Iron historic loft and brownstone district.
+pub const DISTRICT_NEON_STRIP: &str = "SoHo Cast-Iron";
 
-/// District display name: Harbor Docks & Container Port.
-pub const DISTRICT_HARBOR_DOCKS: &str = "Harbor Port";
+/// District display name: Red Hook Harbor industrial container port.
+pub const DISTRICT_HARBOR_DOCKS: &str = "Red Hook Harbor";
 
-/// District display name: Palm Hills Estates.
-pub const DISTRICT_PALM_HILLS: &str = "Palm Hills";
+/// District display name: Upper West Side brownstone and townhouse district.
+pub const DISTRICT_PALM_HILLS: &str = "Upper West Side";
 
-/// District display name: Vice International Airport.
-pub const DISTRICT_SUNSET_AIRPORT: &str = "Vice Intl Airport";
+/// District display name: LaGuardia Airfield terminal and runways.
+pub const DISTRICT_SUNSET_AIRPORT: &str = "LaGuardia Airfield";
 
-/// District display name: Coastal Highway & Overlook.
-pub const DISTRICT_COASTAL_HIGHWAY: &str = "Coastal Highway";
+/// District display name: FDR Drive riverfront expressway and elevated overpass.
+pub const DISTRICT_COASTAL_HIGHWAY: &str = "FDR Drive";
 
-/// District display name: Fort Vice Military Airbase.
-pub const DISTRICT_MILITARY_BASE: &str = "Fort Vice Airbase";
+/// District display name: Fort Hamilton Base tactical outpost.
+pub const DISTRICT_MILITARY_BASE: &str = "Fort Hamilton Base";
 
-/// District display name: Starfish Resort Island (connected via ocean causeway bridge).
-pub const DISTRICT_STARFISH_ISLAND: &str = "Starfish Island";
+/// District display name: Governors Island park and plaza connected via suspension bridge.
+pub const DISTRICT_STARFISH_ISLAND: &str = "Governors Island";
 
-/// District display name: Vinewood Heights Overlook.
-pub const DISTRICT_VINEWOOD_HILLS: &str = "Vinewood Heights";
+/// District display name: Central Park North belvedere and parkland overlook.
+pub const DISTRICT_VINEWOOD_HILLS: &str = "Central Park North";
 
-/// Service label: Pay 'n' Spray vehicle respray & repair garage.
-pub const SERVICE_PAY_N_SPRAY: &str = "Pay 'n' Spray [E]";
+/// Service label: Vehicle repair and respray garage.
+pub const SERVICE_PAY_N_SPRAY: &str = "Auto Repair Garage [E]";
 
-/// Service label: Ammu-Nation weapon & armor shop.
-pub const SERVICE_AMMU_NATION: &str = "Ammu-Nation [E]";
+/// Service label: Tactical armory weapon and armor supply.
+pub const SERVICE_AMMU_NATION: &str = "Tactical Armory [E]";
 
-/// Service label: Downtown Helipad.
-pub const SERVICE_HELIPAD: &str = "Vice Helipad";
+/// Service label: Midtown Manhattan Helipad.
+pub const SERVICE_HELIPAD: &str = "Manhattan Helipad";
 
-/// Service label: Oceanview Safehouse.
+/// Service label: Urban safehouse.
 pub const SERVICE_SAFEHOUSE: &str = "Safehouse [E]";
 
-/// Service label: Mission Beacon.
+/// Service label: Mission start marker.
 pub const SERVICE_MISSION: &str = "Mission Start [M]";
 
-/// Landmark display name: Downtown Central Park & Fountain Plaza.
-pub const LANDMARK_DOWNTOWN_FOUNTAIN: &str = "Downtown Fountain Plaza";
+/// Landmark display name: Midtown Fountain Plaza.
+pub const LANDMARK_DOWNTOWN_FOUNTAIN: &str = "Midtown Fountain Plaza";
 
-/// Landmark display name: Elevated Coastal Highway Overpass.
-pub const LANDMARK_HIGHWAY_OVERPASS: &str = "Elevated Highway Overpass";
+/// Landmark display name: FDR Elevated Overpass.
+pub const LANDMARK_HIGHWAY_OVERPASS: &str = "FDR Elevated Overpass";
 
-/// Landmark display name: Neon Strip Art-Deco Portal Archway.
-pub const LANDMARK_NEON_ARCHWAY: &str = "Neon Strip Archway";
+/// Landmark display name: Brooklyn Bridge Gothic Granite Portal.
+pub const LANDMARK_NEON_ARCHWAY: &str = "Brooklyn Bridge Portal";
 
-/// Landmark display name: Vice Beach Lifeguard Boardwalk Pier.
-pub const LANDMARK_BEACH_PIER: &str = "Vice Beach Lifeguard Pier";
+/// Landmark display name: Hudson Waterfront Timber Pier.
+pub const LANDMARK_BEACH_PIER: &str = "Hudson Waterfront Pier";
 
-/// Landmark display name: Atlantic Ocean Pier Lighthouse.
-pub const LANDMARK_OCEAN_LIGHTHOUSE: &str = "Ocean Lighthouse";
+/// Landmark display name: Harbor Point Stone Lighthouse.
+pub const LANDMARK_OCEAN_LIGHTHOUSE: &str = "Harbor Point Lighthouse";
 
-/// Landmark display name: Starfish Resort Island Villa Plaza.
-pub const LANDMARK_STARFISH_VILLA: &str = "Starfish Resort Villa";
+/// Landmark display name: Governors Island Plaza.
+pub const LANDMARK_STARFISH_VILLA: &str = "Governors Island Plaza";
 
-/// Landmark display name: Harbor Industrial Gantry Docks.
-pub const LANDMARK_HARBOR_GANTRY: &str = "Harbor Gantry Docks";
+/// Landmark display name: Red Hook Container Docks.
+pub const LANDMARK_HARBOR_GANTRY: &str = "Red Hook Container Docks";
 
-/// Landmark display name: Palm Hills Scenic Estates.
-pub const LANDMARK_PALM_ESTATES: &str = "Palm Hills Estates";
+/// Landmark display name: Upper West Townhouses.
+pub const LANDMARK_PALM_ESTATES: &str = "Upper West Townhouses";
 
-/// Landmark display name: Vinewood Iconic VICE Sign Overlook.
-pub const LANDMARK_VINEWOOD_SIGN: &str = "Vinewood Iconic Sign Overlook";
+/// Landmark display name: Central Park Belvedere Pavilion.
+pub const LANDMARK_VINEWOOD_SIGN: &str = "Central Park Belvedere";
 
-/// Landmark display name: Sunset International Airport Terminal.
-pub const LANDMARK_AIRPORT_TERMINAL: &str = "Sunset Airport Terminal";
+/// Landmark display name: LaGuardia Terminal.
+pub const LANDMARK_AIRPORT_TERMINAL: &str = "LaGuardia Terminal";
 
-/// Landmark display name: Eastern Coastal Highway Vista.
-pub const LANDMARK_COASTAL_VISTA: &str = "Coastal Highway Vista";
+/// Landmark display name: FDR Riverfront Vista.
+pub const LANDMARK_COASTAL_VISTA: &str = "FDR Riverfront Vista";
 
-/// Landmark display name: Fort Vice Military Airbase.
-pub const LANDMARK_FORT_VICE: &str = "Fort Vice Airbase";
+/// Landmark display name: Fort Hamilton Base.
+pub const LANDMARK_FORT_VICE: &str = "Fort Hamilton Base";
 
 /// Ordered list of selectable starting districts for the game lobby and fast-travel menu.
 pub const ALL_DISTRICTS: [District; 10] = [
@@ -134,7 +134,7 @@ pub const ALL_DISTRICTS: [District; 10] = [
     District::MilitaryBase,
 ];
 
-/// Twelve iconic named Vice Coast landmarks spanning all ten open-world districts.
+/// Twelve iconic named Manhattan landmarks spanning all ten open-world districts.
 pub const ALL_LANDMARKS: [Landmark; 12] = [
     Landmark {
         name: LANDMARK_DOWNTOWN_FOUNTAIN,
@@ -203,16 +203,16 @@ pub(crate) const COLLIDER_GRID_DIM: usize = 48;
 
 /// Width of each spatial collision grid cell in meters.
 pub(crate) const COLLIDER_CELL_SIZE: f32 = (CITY_HALF_EXTENT * 2.0) / COLLIDER_GRID_DIM as f32;
-pub(crate) const RAMP_NAME_BOARDWALK: &str = "Boardwalk Leap";
-pub(crate) const RAMP_NAME_DOWNTOWN: &str = "Skyline Launch";
-pub(crate) const RAMP_NAME_HARBOR: &str = "Harbor Container Jump";
-pub(crate) const RAMP_NAME_AIRPORT: &str = "Runway Mega Ramp";
-pub(crate) const RAMP_NAME_NEON: &str = "Neon Strip Vault";
-pub(crate) const RAMP_NAME_PALMS: &str = "Palm Hills Boost";
-pub(crate) const RAMP_NAME_HIGHWAY: &str = "Coastal Overpass Leap";
-pub(crate) const RAMP_NAME_MILITARY: &str = "Airbase Hangar Vault";
-pub(crate) const RAMP_NAME_ISLAND: &str = "Starfish Causeway Jump";
-pub(crate) const RAMP_NAME_VINEWOOD: &str = "Vinewood Ridge Launch";
+pub(crate) const RAMP_NAME_BOARDWALK: &str = "Hudson Pier Leap";
+pub(crate) const RAMP_NAME_DOWNTOWN: &str = "Midtown Skyline Launch";
+pub(crate) const RAMP_NAME_HARBOR: &str = "Red Hook Container Jump";
+pub(crate) const RAMP_NAME_AIRPORT: &str = "LaGuardia Runway Ramp";
+pub(crate) const RAMP_NAME_NEON: &str = "SoHo Avenue Vault";
+pub(crate) const RAMP_NAME_PALMS: &str = "Upper West Boost";
+pub(crate) const RAMP_NAME_HIGHWAY: &str = "FDR Overpass Leap";
+pub(crate) const RAMP_NAME_MILITARY: &str = "Fort Hamilton Vault";
+pub(crate) const RAMP_NAME_ISLAND: &str = "Governors Bridge Jump";
+pub(crate) const RAMP_NAME_VINEWOOD: &str = "Belvedere Ridge Launch";
 pub(crate) const RAMP_LENGTH: f32 = 14.0;
 pub(crate) const RAMP_HALF_WIDTH: f32 = 3.6;
 pub(crate) const RAMP_HEIGHT: f32 = 4.0;

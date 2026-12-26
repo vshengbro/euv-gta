@@ -216,7 +216,7 @@ fn pack_unit_box(
     MeshPrototype::new(bmin, bext, vec![slice], 12, None)
 }
 
-/// Maps a Blender Principled BSDF material name to a textured 512x512 Vice Coast PBR [`MaterialId`].
+/// Maps a Blender Principled BSDF material name to a textured 512x512 Manhattan PBR [`MaterialId`].
 ///
 /// # Arguments
 ///
@@ -224,7 +224,7 @@ fn pack_unit_box(
 ///
 /// # Returns
 ///
-/// - `Option<MaterialId>` - Matched textured PBR material, or `None` to import the Blender BSDF directly.
+/// - `Option<MaterialId>` - Matched textured PBR material, or `None` to retune the Blender BSDF directly.
 fn map_blender_material_name(name: &str) -> Option<MaterialId> {
     if name.starts_with(MAT_NAME_GLASS_SKYSCRAPER) {
         Some(MaterialId::GlassSkyscraper)
@@ -269,15 +269,115 @@ fn map_blender_material_name(name: &str) -> Option<MaterialId> {
     }
 }
 
-/// Body of the `quantize_mesh_skin` free function.
+/// Retunes unmapped Blender character and limb BSDFs into grounded contemporary NYC fabric and skin PBR values.
 ///
 /// # Arguments
 ///
-/// - `Option<&MeshSkinInfluence3D>` - A `Option<&MeshSkinInfluence3D>` parameter.
+/// - `&PrincipledMaterial3D` - Original Blender Principled BSDF material.
 ///
 /// # Returns
 ///
-/// - `QuantizedSkinVertex3D` - A `QuantizedSkinVertex3D` value.
+/// - `GpuMaterialData3D` - Packed GPU material with realistic NYC wardrobe colors and cloth roughness.
+fn retune_glb_material(p_mat: &PrincipledMaterial3D) -> GpuMaterialData3D {
+    let mut tuned: PrincipledMaterial3D = p_mat.clone();
+    let name: &str = p_mat.get_name().as_str();
+    let base: [f32; 4] = p_mat.get_base_color_factor();
+    let r: f32 = base[0];
+    let g: f32 = base[1];
+    let b: f32 = base[2];
+    let a: f32 = base[3];
+    if name.starts_with(MAT_PREFIX_CHAR_JACKET)
+        || name.starts_with(MAT_PREFIX_LIMB_SLEEVE)
+        || name.starts_with(MAT_PREFIX_LIMB_CUFF)
+    {
+        if r > 0.70 && b > 0.35 && r > g * 1.6 {
+            tuned.set_base_color_factor([0.14, 0.16, 0.19, a]);
+            tuned.set_metallic_factor(0.0);
+            tuned.set_roughness_factor(0.82);
+        } else if g > 0.35 && g > r * 2.0 {
+            tuned.set_base_color_factor([0.11, 0.15, 0.10, a]);
+            tuned.set_metallic_factor(0.0);
+            tuned.set_roughness_factor(0.84);
+        } else if r > 0.50 && g < 0.32 && b < 0.22 {
+            tuned.set_base_color_factor([0.28, 0.14, 0.085, a]);
+            tuned.set_metallic_factor(0.0);
+            tuned.set_roughness_factor(0.86);
+        } else if r < 0.10 && b > 0.24 {
+            tuned.set_base_color_factor([0.045, 0.075, 0.155, a]);
+            tuned.set_metallic_factor(0.0);
+            tuned.set_roughness_factor(0.80);
+        } else {
+            let luma: f32 = r * 0.299 + g * 0.587 + b * 0.114;
+            tuned.set_base_color_factor([
+                (r * 0.72 + luma * 0.28) * 0.56,
+                (g * 0.72 + luma * 0.28) * 0.56,
+                (b * 0.72 + luma * 0.28) * 0.54,
+                a,
+            ]);
+            tuned.set_metallic_factor(0.0);
+            tuned.set_roughness_factor(0.82);
+        }
+    } else if name.starts_with(MAT_PREFIX_CHAR_SHIRT) {
+        if r < 0.16 && b > 0.24 {
+            tuned.set_base_color_factor([0.055, 0.090, 0.170, a]);
+        } else {
+            let luma: f32 = r * 0.299 + g * 0.587 + b * 0.114;
+            tuned.set_base_color_factor([
+                (r * 0.75 + luma * 0.25).min(0.64) * 0.92,
+                (g * 0.75 + luma * 0.25).min(0.64) * 0.92,
+                (b * 0.75 + luma * 0.25).min(0.64) * 0.90,
+                a,
+            ]);
+        }
+        tuned.set_metallic_factor(0.0);
+        tuned.set_roughness_factor(0.84);
+    } else if name.starts_with(MAT_PREFIX_CHAR_PANTS)
+        || name.starts_with(MAT_PREFIX_LIMB_PANTS)
+        || name.starts_with(MAT_PREFIX_LIMB_SHIN_PANTS)
+    {
+        let luma: f32 = r * 0.299 + g * 0.587 + b * 0.114;
+        tuned.set_base_color_factor([
+            (r * 0.72 + luma * 0.28) * 0.58,
+            (g * 0.72 + luma * 0.28) * 0.58,
+            (b * 0.72 + luma * 0.28) * 0.56,
+            a,
+        ]);
+        tuned.set_metallic_factor(0.0);
+        tuned.set_roughness_factor(0.86);
+    } else if name.starts_with(MAT_PREFIX_CHAR_SHOES) || name.starts_with(MAT_PREFIX_LIMB_BOOT) {
+        let scale: f32 = if r > 0.70 && g > 0.70 && b > 0.70 {
+            0.60
+        } else {
+            0.78
+        };
+        tuned.set_base_color_factor([r * scale, g * scale, b * scale, a]);
+        tuned.set_metallic_factor(0.04);
+        tuned.set_roughness_factor(0.66);
+    } else if name.starts_with(MAT_PREFIX_CHAR_SKIN) || name.starts_with(MAT_PREFIX_LIMB_SKIN) {
+        tuned.set_base_color_factor([r * 0.76, g * 0.74, b * 0.72, a]);
+        tuned.set_metallic_factor(0.0);
+        tuned.set_roughness_factor(0.66);
+    } else if name.starts_with(MAT_PREFIX_CHAR_HAIR) {
+        tuned.set_base_color_factor([r * 0.80, g * 0.80, b * 0.80, a]);
+        tuned.set_metallic_factor(0.0);
+        tuned.set_roughness_factor(0.78);
+    } else if name.starts_with(MAT_PREFIX_CHAR_METAL) {
+        tuned.set_base_color_factor([r * 0.80, g * 0.78, b * 0.76, a]);
+        tuned.set_metallic_factor(0.84);
+        tuned.set_roughness_factor(0.26);
+    }
+    tuned.to_gpu_data()
+}
+
+/// Quantizes up to 8 glTF skinning joint influences down to the top 4 normalized GPU weights.
+///
+/// # Arguments
+///
+/// - `Option<&MeshSkinInfluence3D>` - Optional imported skin influence record for a vertex.
+///
+/// # Returns
+///
+/// - `QuantizedSkinVertex3D` - Quantized 4-joint GPU skinning record.
 fn quantize_mesh_skin(influence: Option<&MeshSkinInfluence3D>) -> QuantizedSkinVertex3D {
     let Some(source) = influence else {
         return QuantizedSkinVertex3D::default();
@@ -416,7 +516,7 @@ fn pack_blender_glb(
             } else {
                 let assigned: u32 = extra_base_idx + extra_materials.len() as u32;
                 let transl: bool = matches!(p_mat.get_alpha_mode(), AlphaMode3D::Blend);
-                extra_materials.push(p_mat.to_gpu_data());
+                extra_materials.push(retune_glb_material(p_mat));
                 (assigned, transl)
             }
         } else {
@@ -637,7 +737,7 @@ fn pack_multipart_prototype(
     MeshPrototype::new(bmin, bext, slices, total_tris, None)
 }
 
-/// Builds the sculpted multi-part Vice Sportbike prototype (`+Z` forward, wheels attached at runtime).
+/// Builds the sculpted multi-part metallic silver and charcoal NYC commuter sportbike prototype (`+Z` forward).
 ///
 /// # Arguments
 ///
@@ -664,13 +764,13 @@ fn pack_sport_bike(
         &mut parts,
         [-0.26, 0.68, -0.18],
         [0.26, 0.96, 0.44],
-        MaterialId::CarPaintCrimson,
+        MaterialId::CarPaintCyan,
     );
     push_part(
         &mut parts,
         [-0.28, 0.52, 0.44],
         [0.28, 0.94, 1.02],
-        MaterialId::CarPaintCrimson,
+        MaterialId::CarPaintCyan,
     );
     push_part(
         &mut parts,
@@ -682,7 +782,7 @@ fn pack_sport_bike(
         &mut parts,
         [-0.20, 0.76, -0.96],
         [0.20, 0.92, -0.16],
-        MaterialId::CarPaintCrimson,
+        MaterialId::NeonCyan,
     );
     push_part(
         &mut parts,
@@ -735,7 +835,7 @@ fn pack_sport_bike(
     pack_multipart_prototype(&parts, verts, inds, skin_vertices)
 }
 
-/// Builds the sculpted multi-part armored heavy hauler truck prototype (`+Z` forward).
+/// Builds the commercial white-and-slate NYC delivery hauler truck prototype (`+Z` forward).
 ///
 /// # Arguments
 ///
@@ -762,13 +862,13 @@ fn pack_heavy_truck(
         &mut parts,
         [-1.16, 0.92, 0.58],
         [1.16, 2.68, 2.42],
-        MaterialId::CarPaintCyan,
+        MaterialId::MarblePlaza,
     );
     push_part(
         &mut parts,
         [-1.12, 0.92, 2.40],
         [1.12, 1.88, 3.02],
-        MaterialId::CarPaintCyan,
+        MaterialId::NeonCyan,
     );
     push_part(
         &mut parts,
@@ -809,8 +909,8 @@ fn pack_heavy_truck(
     push_part(
         &mut parts,
         [-1.24, 1.72, -3.05],
-        [1.24, 2.12, 0.22],
-        MaterialId::StuntRamp,
+        [1.24, 2.04, 0.22],
+        MaterialId::NeonCyan,
     );
     push_part(
         &mut parts,
@@ -845,7 +945,7 @@ fn pack_heavy_truck(
     pack_multipart_prototype(&parts, verts, inds, skin_vertices)
 }
 
-/// Builds the cantilevered urban intersection traffic signal gantry prototype.
+/// Builds the matte dark steel NYC intersection traffic signal gantry prototype.
 ///
 /// # Arguments
 ///
@@ -872,42 +972,42 @@ fn pack_traffic_light(
         &mut parts,
         [-0.14, 0.42, -0.14],
         [0.14, 6.20, 0.14],
-        MaterialId::ChromeAlloy,
+        MaterialId::NeonCyan,
     );
     push_part(
         &mut parts,
         [-0.12, 5.72, -0.12],
         [5.80, 5.96, 0.12],
-        MaterialId::ChromeAlloy,
+        MaterialId::NeonCyan,
     );
     push_part(
         &mut parts,
-        [2.10, 4.95, -0.22],
-        [2.58, 5.92, 0.22],
+        [2.08, 4.92, -0.22],
+        [2.60, 5.94, 0.22],
+        MaterialId::CarPaintGold,
+    );
+    push_part(
+        &mut parts,
+        [4.58, 4.92, -0.22],
+        [5.10, 5.94, 0.22],
+        MaterialId::CarPaintGold,
+    );
+    push_part(
+        &mut parts,
+        [2.16, 5.02, -0.26],
+        [2.52, 5.84, 0.26],
         MaterialId::RubberTire,
     );
     push_part(
         &mut parts,
-        [4.60, 4.95, -0.22],
-        [5.08, 5.92, 0.22],
+        [4.66, 5.02, -0.26],
+        [5.02, 5.84, 0.26],
         MaterialId::RubberTire,
-    );
-    push_part(
-        &mut parts,
-        [2.16, 5.05, -0.26],
-        [2.52, 5.82, 0.26],
-        MaterialId::NeonGold,
-    );
-    push_part(
-        &mut parts,
-        [4.66, 5.05, -0.26],
-        [5.02, 5.82, 0.26],
-        MaterialId::NeonGold,
     );
     pack_multipart_prototype(&parts, verts, inds, skin_vertices)
 }
 
-/// Builds the explosive industrial hazard fuel barrel prototype.
+/// Builds the weathered industrial drum fuel barrel prototype.
 ///
 /// # Arguments
 ///
@@ -934,13 +1034,13 @@ fn pack_fuel_barrel(
         &mut parts,
         [-0.40, 0.02, -0.40],
         [0.40, 0.12, 0.40],
-        MaterialId::ChromeAlloy,
+        MaterialId::NeonCyan,
     );
     push_part(
         &mut parts,
         [-0.40, 0.96, -0.40],
         [0.40, 1.08, 0.40],
-        MaterialId::ChromeAlloy,
+        MaterialId::NeonCyan,
     );
     push_part(
         &mut parts,
@@ -951,7 +1051,7 @@ fn pack_fuel_barrel(
     pack_multipart_prototype(&parts, verts, inds, skin_vertices)
 }
 
-/// Builds the glowing beveled supply pickup crate prototype.
+/// Builds the matte slate-steel and ochre-amber supply pickup crate prototype.
 ///
 /// # Arguments
 ///
@@ -967,7 +1067,7 @@ fn pack_pickup_crate(
     inds: &mut Vec<u32>,
     skin_vertices: &mut Vec<QuantizedSkinVertex3D>,
 ) -> MeshPrototype {
-    let mut parts: Vec<([f32; 3], [f32; 3], MaterialId)> = Vec::with_capacity(4);
+    let mut parts: Vec<([f32; 3], [f32; 3], MaterialId)> = Vec::with_capacity(5);
     push_part(
         &mut parts,
         [-0.42, -0.42, -0.42],
@@ -984,7 +1084,7 @@ fn pack_pickup_crate(
         &mut parts,
         [-0.14, -0.48, -0.48],
         [0.14, 0.48, 0.48],
-        MaterialId::ChromeAlloy,
+        MaterialId::CarPaintGold,
     );
     pack_multipart_prototype(&parts, verts, inds, skin_vertices)
 }
@@ -993,7 +1093,7 @@ fn pack_pickup_crate(
 ///
 /// # Arguments
 ///
-/// - `&CityWorld` - Generated 3072m Vice Coast city layout.
+/// - `&CityWorld` - Generated 3072m Manhattan metropolis layout.
 ///
 /// # Returns
 ///

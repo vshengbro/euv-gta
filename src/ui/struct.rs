@@ -172,6 +172,6 @@ pub struct GameplayHudLayout {
     pub(crate) compact_fps: bool,
 }
 
-/// Stateless 2D overlay renderer for the Vice Coast GTA Lobby, Menus, Cheat Trainer, Photo Mode, and HUD.
+/// Stateless 2D overlay renderer for the Manhattan GTA Lobby, Menus, Cheat Trainer, Photo Mode, and HUD.
 #[derive(Clone, Copy, CustomDebug, Default)]
 pub struct GtaHudRenderer;

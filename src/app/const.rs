@@ -1,5 +1,5 @@
 /// Window title displayed in macOS title bar and Mission Control.
-pub const APP_WINDOW_TITLE: &str = "EuvGTA: Vice Coast";
+pub const APP_WINDOW_TITLE: &str = "EuvGTA: Manhattan";
 
 /// Default desktop window width in logical points.
 pub const APP_WINDOW_WIDTH: u32 = 1440;

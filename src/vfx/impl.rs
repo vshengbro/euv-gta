@@ -28,7 +28,7 @@ impl VfxSystem {
         self.get_mut_particles().push(p);
     }
 
-    /// Spawns a dramatic explosion fireball burst and activates the dynamic explosion point light.
+    /// Spawns a grounded explosion fireball burst and activates the dynamic explosion point light.
     ///
     /// # Arguments
     ///
@@ -41,11 +41,11 @@ impl VfxSystem {
             let ry: f32 = 3.0 + self.next_rand().abs() * 11.0;
             let rz: f32 = self.next_rand() * 9.0;
             let color: [f32; 3] = if i % 3 == 0 {
-                [1.0, 0.92, 0.35]
+                [1.0, 0.84, 0.44]
             } else if i % 3 == 1 {
-                [1.0, 0.42, 0.08]
+                [0.92, 0.36, 0.08]
             } else {
-                [0.25, 0.22, 0.22]
+                [0.18, 0.17, 0.17]
             };
             self.push_particle(Particle::new(
                 [pos[0], pos[1] + 0.8, pos[2]],
@@ -59,7 +59,7 @@ impl VfxSystem {
         }
     }
 
-    /// Spawns rising dark engine smoke or bright orange hood flames on damaged vehicles.
+    /// Spawns rising dark engine smoke or incandescent amber hood flames on damaged vehicles.
     ///
     /// # Arguments
     ///
@@ -69,9 +69,9 @@ impl VfxSystem {
         let rx: f32 = self.next_rand() * 0.7;
         let rz: f32 = self.next_rand() * 0.7;
         let color: [f32; 3] = if burning {
-            [1.0, 0.46, 0.08]
+            [0.94, 0.40, 0.10]
         } else {
-            [0.28, 0.28, 0.32]
+            [0.24, 0.24, 0.25]
         };
         let kind: ParticleKind = if burning {
             ParticleKind::ExplosionFire
@@ -89,7 +89,7 @@ impl VfxSystem {
         ));
     }
 
-    /// Spawns billowing white tire smoke behind a drifting vehicle.
+    /// Spawns billowing neutral-gray tire smoke behind a drifting vehicle.
     ///
     /// # Arguments
     ///
@@ -103,12 +103,12 @@ impl VfxSystem {
             0.0,
             0.55,
             0.55,
-            [0.86, 0.88, 0.92],
+            [0.78, 0.77, 0.75],
             ParticleKind::TireSmoke,
         ));
     }
 
-    /// Spawns cyan-blue nitrous exhaust flames behind a boosting vehicle.
+    /// Spawns realistic incandescent warm-amber exhaust flames behind a boosting vehicle.
     ///
     /// # Arguments
     ///
@@ -123,12 +123,12 @@ impl VfxSystem {
             0.0,
             0.22,
             0.38,
-            [0.18, 0.85, 1.0],
+            [1.0, 0.76, 0.38],
             ParticleKind::NitroFlame,
         ));
     }
 
-    /// Spawns golden sparks on vehicle impact or gunfire hit.
+    /// Spawns incandescent amber sparks on vehicle impact or gunfire hit.
     ///
     /// # Arguments
     ///
@@ -144,13 +144,13 @@ impl VfxSystem {
                 0.0,
                 0.38,
                 0.20,
-                [1.0, 0.84, 0.28],
+                [0.96, 0.76, 0.34],
                 ParticleKind::Spark,
             ));
         }
     }
 
-    /// Spawns a high-impact kinetic hit burst with crimson/gold debris for visceral combat feedback.
+    /// Spawns a kinetic impact burst with grounded crimson and incandescent amber sparks.
     ///
     /// # Arguments
     ///
@@ -164,11 +164,11 @@ impl VfxSystem {
             let ry: f32 = 2.2 + self.next_rand().abs() * (if critical { 8.5 } else { 5.2 });
             let rz: f32 = self.next_rand() * spread;
             let col: [f32; 3] = if critical && i % 2 == 0 {
-                [1.0, 0.88, 0.22]
+                [0.98, 0.80, 0.34]
             } else if i % 3 == 0 {
-                [1.0, 0.24, 0.14]
+                [0.72, 0.16, 0.10]
             } else {
-                [1.0, 0.62, 0.18]
+                [0.88, 0.50, 0.16]
             };
             self.push_particle(Particle::new(
                 pos,
@@ -199,13 +199,13 @@ impl VfxSystem {
                 0.0,
                 0.12,
                 0.24,
-                [1.0, 0.90, 0.42],
+                [1.0, 0.86, 0.48],
                 ParticleKind::ExplosionFire,
             ));
         }
     }
 
-    /// Spawns a cool white-cyan pressurized water spray fountain burst from a broken fire hydrant.
+    /// Spawns a natural misty white-slate pressurized water spray fountain burst from a broken fire hydrant.
     ///
     /// # Arguments
     ///
@@ -216,9 +216,9 @@ impl VfxSystem {
             let ry: f32 = 8.5 + self.next_rand().abs() * 6.5;
             let rz: f32 = self.next_rand() * 1.8;
             let color: [f32; 3] = if i % 2 == 0 {
-                [0.90, 0.97, 1.0]
+                [0.82, 0.86, 0.90]
             } else {
-                [0.36, 0.86, 1.0]
+                [0.66, 0.73, 0.80]
             };
             self.push_particle(Particle::new(
                 [pos[0], pos[1] + 0.55, pos[2]],
@@ -232,7 +232,7 @@ impl VfxSystem {
         }
     }
 
-    /// Spawns a rising dark smoke plume above burning wrecks or detonated fuel barrels.
+    /// Spawns a rising dark neutral soot smoke plume above burning wrecks or detonated fuel barrels.
     ///
     /// # Arguments
     ///
@@ -243,9 +243,9 @@ impl VfxSystem {
             let ry: f32 = 2.4 + self.next_rand().abs() * 2.8;
             let rz: f32 = self.next_rand() * 1.3;
             let color: [f32; 3] = if i % 2 == 0 {
-                [0.18, 0.19, 0.22]
+                [0.16, 0.16, 0.17]
             } else {
-                [0.32, 0.33, 0.37]
+                [0.28, 0.28, 0.29]
             };
             self.push_particle(Particle::new(
                 [pos[0], pos[1] + 0.9, pos[2]],

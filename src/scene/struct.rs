@@ -1,6 +1,6 @@
 use super::*;
 
-/// Complete live Vice Coast GTA open-world scene implementing `euv::GameScene`.
+/// Complete live Manhattan open-world scene implementing `euv::GameScene`.
 #[derive(CustomDebug, Data)]
 pub struct ViceScene {
     pub(crate) city: Arc<CityWorld>,

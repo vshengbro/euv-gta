@@ -25,6 +25,7 @@ Run with:
 
 import math
 import os
+import sys
 import bpy
 import bmesh
 from mathutils import Matrix, Vector, Euler
@@ -558,52 +559,74 @@ def add_rooftop_hvac_equipment(bm, z_roof, scale_xy, mat_concrete, mat_chrome, m
 
 
 def build_building_art_deco():
+    """Models an Empire State inspired stepped Indiana limestone Art Deco Manhattan skyscraper."""
     clear_scene()
     m = get_std_materials()
-    mats = [m["stucco"], m["glass_bldg"], m["marble"], m["chrome"], m["concrete"], m["asphalt"]]
+    mats = [
+        m["stucco"],
+        m["glass_bldg"],
+        m["marble"],
+        m["chrome"],
+        m["concrete"],
+        m["asphalt"],
+        m["neon_cyan"],
+    ]
     bm = bmesh.new()
-    add_box(bm, (0.0, 0.0, 0.07), (0.98, 0.98, 0.14), mat_idx=2, bevel_width=0.012)
-    add_box(bm, (0.0, -0.50, 0.075), (0.42, 0.10, 0.022), mat_idx=3, bevel_width=0.004)
-    add_box(bm, (0.0, -0.495, 0.04), (0.28, 0.02, 0.08), mat_idx=1)
-    for sx in (-0.36, -0.18, 0.18, 0.36):
-        add_cyl(bm, (sx, -0.49, 0.07), 0.026, 0.024, 0.14, segs=12, mat_idx=2)
-    add_box(bm, (0.0, 0.0, 0.34), (0.86, 0.86, 0.42), mat_idx=0, bevel_width=0.015)
-    for sx in (-0.42, 0.42):
-        for sy in (-0.42, 0.42):
-            add_box(bm, (sx, sy, 0.34), (0.09, 0.09, 0.43), mat_idx=2, bevel_width=0.008)
-    add_box(bm, (0.0, 0.0, 0.67), (0.68, 0.68, 0.28), mat_idx=0, bevel_width=0.014)
-    # Brushed steel & stone setback cornice (no neon cyan!)
-    add_box(bm, (0.0, 0.0, 0.545), (0.76, 0.76, 0.026), mat_idx=2, bevel_width=0.005)
-    add_box(bm, (0.0, 0.0, 0.86), (0.46, 0.46, 0.12), mat_idx=1, bevel_width=0.01)
-    add_box(bm, (0.0, 0.0, 0.805), (0.54, 0.54, 0.022), mat_idx=3, bevel_width=0.004)
-    add_rooftop_hvac_equipment(bm, 0.915, 0.46, 4, 3, 5)
-    add_cyl(bm, (0.0, 0.0, 0.99), 0.018, 0.005, 0.09, segs=12, mat_idx=3)
-    finalize_bmesh_object("BuildingArtDeco", bm, mats, smooth=False, uv_scale=(3.2, 3.2, 5.0))
+    # Ground-floor limestone podium + recessed dark-slate entrance portal
+    add_box(bm, (0.0, 0.0, 0.065), (0.98, 0.98, 0.13), mat_idx=2, bevel_width=0.01)
+    add_box(bm, (0.0, -0.495, 0.055), (0.46, 0.03, 0.10), mat_idx=6)
+    add_box(bm, (0.0, -0.498, 0.045), (0.34, 0.02, 0.085), mat_idx=1)
+    for sx in (-0.38, -0.22, 0.22, 0.38):
+        add_box(bm, (sx, -0.49, 0.065), (0.045, 0.045, 0.13), mat_idx=2)
+    # Lower Manhattan setback base with strong vertical Indiana limestone piers
+    add_box(bm, (0.0, 0.0, 0.24), (0.90, 0.90, 0.24), mat_idx=0, bevel_width=0.012)
+    add_box(bm, (0.0, 0.0, 0.365), (0.93, 0.93, 0.018), mat_idx=2, bevel_width=0.004)
+    # Main tower shaft with vertical limestone ribs & steel-blue recessed window bays
+    add_box(bm, (0.0, 0.0, 0.56), (0.72, 0.72, 0.39), mat_idx=0, bevel_width=0.012)
+    for px in (-0.35, -0.175, 0.0, 0.175, 0.35):
+        add_box(bm, (px, -0.365, 0.56), (0.042, 0.03, 0.39), mat_idx=2)
+        add_box(bm, (px, 0.365, 0.56), (0.042, 0.03, 0.39), mat_idx=2)
+    for py in (-0.35, -0.175, 0.0, 0.175, 0.35):
+        add_box(bm, (-0.365, py, 0.56), (0.03, 0.042, 0.39), mat_idx=2)
+        add_box(bm, (0.365, py, 0.56), (0.03, 0.042, 0.39), mat_idx=2)
+    # Classic stepped Art Deco upper setbacks (Empire State silhouette)
+    add_box(bm, (0.0, 0.0, 0.79), (0.56, 0.56, 0.08), mat_idx=0, bevel_width=0.008)
+    add_box(bm, (0.0, 0.0, 0.855), (0.42, 0.42, 0.06), mat_idx=2, bevel_width=0.006)
+    add_box(bm, (0.0, 0.0, 0.90), (0.30, 0.30, 0.045), mat_idx=1, bevel_width=0.005)
+    add_box(bm, (0.0, 0.0, 0.935), (0.20, 0.20, 0.035), mat_idx=3, bevel_width=0.004)
+    # Brushed steel Art Deco mooring mast & tapering broadcast spire
+    add_cyl(bm, (0.0, 0.0, 0.985), 0.055, 0.032, 0.075, segs=12, mat_idx=3)
+    add_cyl(bm, (0.0, 0.0, 1.075), 0.022, 0.005, 0.125, segs=10, mat_idx=3)
+    finalize_bmesh_object("BuildingArtDeco", bm, mats, smooth=False, uv_scale=(3.4, 3.4, 5.5))
     export_glb("building_art_deco.glb")
 
 
 def build_building_chamfered():
+    """Models a One WTC / Hudson Yards tapered faceted steel-blue glass curtain-wall monolith."""
     clear_scene()
     m = get_std_materials()
     mats = [m["glass_bldg"], m["marble"], m["chrome"], m["concrete"], m["asphalt"]]
     bm = bmesh.new()
-    add_box(bm, (0.0, 0.0, 0.055), (0.96, 0.96, 0.11), mat_idx=1, bevel_width=0.01)
-    add_cyl(bm, (0.0, 0.0, 0.49), 0.56, 0.52, 0.78, segs=8, mat_idx=0, rot_euler=(0.0, 0.0, math.pi / 8.0))
+    # Clean granite podium base
+    add_box(bm, (0.0, 0.0, 0.065), (0.96, 0.96, 0.13), mat_idx=1, bevel_width=0.008)
+    add_box(bm, (0.0, 0.0, 0.135), (0.97, 0.97, 0.015), mat_idx=2)
+    # Tapered octagonal faceted steel-blue curtain-wall glass shaft
+    add_cyl(bm, (0.0, 0.0, 0.52), 0.56, 0.45, 0.77, segs=8, mat_idx=0, rot_euler=(0.0, 0.0, math.pi / 8.0))
     for k in range(8):
         ang = (k + 0.5) * (math.tau / 8.0)
         add_box(
             bm,
-            (math.cos(ang) * 0.51, math.sin(ang) * 0.51, 0.49),
-            (0.032, 0.032, 0.80),
+            (math.cos(ang) * 0.48, math.sin(ang) * 0.48, 0.52),
+            (0.026, 0.026, 0.77),
             mat_idx=2,
             rot_euler=(0.0, 0.0, ang),
         )
-    add_cyl(bm, (0.0, 0.0, 0.58), 0.565, 0.565, 0.035, segs=8, mat_idx=2, rot_euler=(0.0, 0.0, math.pi / 8.0))
-    add_cyl(bm, (0.0, 0.0, 0.91), 0.48, 0.40, 0.08, segs=8, mat_idx=3, rot_euler=(0.0, 0.0, math.pi / 8.0))
-    # Dark asphalt helipad deck + subtle steel safety rim
-    add_cyl(bm, (0.0, 0.0, 0.955), 0.36, 0.36, 0.016, segs=16, mat_idx=4)
-    add_cyl(bm, (0.0, 0.0, 0.966), 0.24, 0.24, 0.008, segs=16, mat_idx=2)
-    finalize_bmesh_object("BuildingChamfered", bm, mats, smooth=False, uv_scale=(3.5, 3.5, 6.0))
+    # Mechanical crown parapet + steel communications spire
+    add_cyl(bm, (0.0, 0.0, 0.925), 0.44, 0.42, 0.045, segs=8, mat_idx=2, rot_euler=(0.0, 0.0, math.pi / 8.0))
+    add_cyl(bm, (0.0, 0.0, 0.952), 0.36, 0.36, 0.014, segs=16, mat_idx=4)
+    add_cyl(bm, (0.0, 0.0, 0.978), 0.14, 0.12, 0.045, segs=12, mat_idx=3)
+    add_cyl(bm, (0.0, 0.0, 1.075), 0.018, 0.004, 0.155, segs=10, mat_idx=2)
+    finalize_bmesh_object("BuildingChamfered", bm, mats, smooth=False, uv_scale=(3.6, 3.6, 6.2))
     export_glb("building_chamfered.glb")
 
 
@@ -671,16 +694,55 @@ def build_building_cylindrical():
 
 
 def build_building_boutique():
+    """Models a Greenwich Village / SoHo brownstone & cast-iron loft with slate shopfront, iron fire escapes, and NYC water tower."""
     clear_scene()
     m = get_std_materials()
-    mats = [m["stucco"], m["glass_bldg"], m["concrete"], m["brick"], m["chrome"], m["asphalt"]]
+    mats = [
+        m["brick"],        # 0: classic Manhattan brownstone / terracotta brick
+        m["stucco"],       # 1: Indiana limestone trim & cornice
+        m["neon_cyan"],    # 2: matte dark slate storefront fascia (#464E56)
+        m["glass_bldg"],   # 3: reflective display glass
+        m["neon_gold"],    # 4: warm 2700K storefront interior glow (modulated by TOD)
+        m["paint_crimson"],# 5: muted brick-red painted wooden doorway
+        m["rubber"],       # 6: black-iron fire escapes & water tower roof
+        m["palm_bark"],    # 7: weathered cedar NYC rooftop water tower staves
+        m["chrome"],       # 8: structural steel legs & roof vents
+        m["asphalt"],      # 9: tar-and-gravel NYC flat roof
+        m["concrete"],     # 10: stone foundation & rooftop bulkhead
+    ]
     bm = bmesh.new()
-    add_box(bm, (0.0, 0.0, 0.12), (0.96, 0.94, 0.24), mat_idx=3, bevel_width=0.01)
-    add_box(bm, (0.0, -0.475, 0.10), (0.76, 0.02, 0.16), mat_idx=1)
-    add_box(bm, (0.0, -0.50, 0.21), (0.82, 0.10, 0.028), mat_idx=4, rot_euler=(0.22, 0.0, 0.0))
-    add_box(bm, (0.0, 0.0, 0.56), (0.90, 0.88, 0.66), mat_idx=0, bevel_width=0.014)
-    add_rooftop_hvac_equipment(bm, 0.895, 0.90, 2, 4, 5)
-    finalize_bmesh_object("BuildingBoutique", bm, mats, smooth=False, uv_scale=(2.6, 2.6, 2.8))
+    # Ground-floor dark-slate storefront surround + recessed warm shop window + red townhouse door
+    add_box(bm, (0.0, 0.0, 0.13), (0.96, 0.94, 0.26), mat_idx=0, bevel_width=0.008)
+    add_box(bm, (-0.12, -0.478, 0.125), (0.64, 0.035, 0.24), mat_idx=2, bevel_width=0.004)
+    add_box(bm, (-0.12, -0.492, 0.235), (0.68, 0.06, 0.036), mat_idx=2, bevel_width=0.004)
+    add_box(bm, (-0.12, -0.484, 0.11), (0.52, 0.018, 0.17), mat_idx=4)
+    add_box(bm, (-0.12, -0.494, 0.11), (0.50, 0.008, 0.16), mat_idx=3)
+    # Recessed painted brick-red townhouse door + cream limestone pediment
+    add_box(bm, (0.31, -0.478, 0.115), (0.18, 0.03, 0.22), mat_idx=1)
+    add_box(bm, (0.31, -0.488, 0.105), (0.12, 0.018, 0.19), mat_idx=5)
+    add_box(bm, (0.31, -0.495, 0.235), (0.22, 0.055, 0.028), mat_idx=1)
+    # Upper 4-story brownstone masonry block + horizontal stone belt courses & projecting cornice
+    add_box(bm, (0.0, 0.0, 0.57), (0.94, 0.92, 0.64), mat_idx=0, bevel_width=0.01)
+    add_box(bm, (0.0, 0.0, 0.265), (0.98, 0.96, 0.022), mat_idx=1)
+    add_box(bm, (0.0, 0.0, 0.895), (1.00, 0.98, 0.038), mat_idx=1, bevel_width=0.006)
+    add_box(bm, (0.0, 0.0, 0.916), (0.92, 0.90, 0.014), mat_idx=9)
+    # Black wrought-iron exterior NYC fire-escape balconies & angled stair rails on front facade
+    for fy in (0.40, 0.56, 0.72):
+        add_box(bm, (-0.10, -0.505, fy), (0.48, 0.09, 0.012), mat_idx=6)
+        add_box(bm, (-0.10, -0.545, fy + 0.035), (0.48, 0.012, 0.068), mat_idx=6)
+        for rx in (-0.33, -0.10, 0.13):
+            add_box(bm, (rx, -0.505, fy + 0.035), (0.012, 0.09, 0.068), mat_idx=6)
+    add_box(bm, (-0.10, -0.515, 0.48), (0.02, 0.02, 0.18), mat_idx=6, rot_euler=(0.0, 0.42, 0.0))
+    add_box(bm, (-0.10, -0.515, 0.64), (0.02, 0.02, 0.18), mat_idx=6, rot_euler=(0.0, -0.42, 0.0))
+    # Classic NYC rooftop bulkhead + cylindrical wooden rooftop water tower
+    add_box(bm, (-0.22, 0.16, 0.955), (0.28, 0.24, 0.075), mat_idx=10, bevel_width=0.005)
+    wt_x, wt_y = 0.22, 0.12
+    for lx in (-0.07, 0.07):
+        for ly in (-0.07, 0.07):
+            add_cyl(bm, (wt_x + lx, wt_y + ly, 0.96), 0.010, 0.008, 0.09, segs=6, mat_idx=8)
+    add_cyl(bm, (wt_x, wt_y, 1.055), 0.105, 0.100, 0.115, segs=14, mat_idx=7)
+    add_cyl(bm, (wt_x, wt_y, 1.135), 0.115, 0.006, 0.055, segs=14, mat_idx=6)
+    finalize_bmesh_object("BuildingBoutique", bm, mats, smooth=False, uv_scale=(2.8, 2.8, 3.2))
     export_glb("building_boutique.glb")
 
 
@@ -1082,79 +1144,63 @@ def build_speedboat_glb():
 
 
 def build_palm_tree_glb():
-    """Models a mobile-friendly coastal royal palm tree grounded flush at z=0 with arched fronds."""
+    """Models a temperate Manhattan deciduous street tree (London Plane / Red Oak) grounded flush at z=0."""
     clear_scene()
     m = get_std_materials()
-    mats = [m["palm_bark"], m["palm_frond"]]
+    mats = [m["palm_bark"], m["palm_frond"], m["rubber"]]
     bm = bmesh.new()
-    # Grounded root collar flush at z=0.0 (no sunken geometry)
-    add_cyl(bm, (0.0, 0.0, 0.22), 0.42, 0.34, 0.44, segs=8, mat_idx=0)
-    cx, cy, cz = 0.0, 0.0, 0.40
-    for i in range(7):
-        t0 = i / 7.0
-        t1 = (i + 1) / 7.0
-        r0 = 0.31 * (1.0 - t0 * 0.48)
-        r1 = 0.31 * (1.0 - t1 * 0.48)
-        nx = math.sin(t1 * 1.15) * 0.82
-        ny = (math.cos(t1 * 0.9) - 1.0) * 0.22
-        nz = 0.40 + t1 * 9.4
-        dz = nz - cz
-        dx = nx - cx
-        dy = ny - cy
-        seg_len = max(0.2, math.sqrt(dx * dx + dy * dy + dz * dz))
-        mid = ((cx + nx) * 0.5, (cy + ny) * 0.5, (cz + nz) * 0.5)
-        tilt_y = math.atan2(dx, dz)
-        tilt_x = -math.atan2(dy, dz)
-        add_cyl(bm, mid, r0, r1, seg_len * 1.06, segs=8, mat_idx=0, rot_euler=(tilt_x, tilt_y, 0.0))
-        cx, cy, cz = nx, ny, nz
-    for k in range(4):
-        a = k * (math.tau / 4.0)
-        add_sphere(bm, (cx + math.cos(a) * 0.24, cy + math.sin(a) * 0.24, cz - 0.24), (0.14, 0.14, 0.18), 6, 4, mat_idx=0)
-    for k in range(10):
-        ang = k * (math.tau / 10.0) + (0.22 if k % 2 else 0.0)
-        pitch_base = 0.32 if k % 2 == 0 else 0.62
-        fx, fy, fz = cx, cy, cz
-        for seg in range(3):
-            seg_len = 1.28
-            pitch = pitch_base - seg * 0.42
-            dx = math.cos(ang) * math.cos(pitch) * seg_len
-            dy = math.sin(ang) * math.cos(pitch) * seg_len
-            dz = math.sin(pitch) * seg_len
-            w = 0.72 * (1.0 - seg * 0.24)
-            add_box(
-                bm,
-                (fx + dx * 0.5, fy + dy * 0.5, fz + dz * 0.5),
-                (seg_len * 1.05, w, 0.045),
-                mat_idx=1,
-                rot_euler=(0.0, -pitch, ang),
-            )
-            fx += dx
-            fy += dy
-            fz += dz
-    finalize_bmesh_object("PalmTree", bm, mats, smooth=True, uv_scale=(0.5, 0.5, 0.5))
+    # Cast-iron NYC sidewalk tree pit grate grounded flush at z=0
+    add_box(bm, (0.0, 0.0, 0.03), (1.36, 1.36, 0.06), mat_idx=2, bevel_width=0.01)
+    # Sturdy tapered deciduous trunk with natural slight organic curve
+    add_cyl(bm, (0.0, 0.0, 0.60), 0.34, 0.25, 1.15, segs=10, mat_idx=0)
+    add_cyl(bm, (0.06, 0.02, 1.95), 0.25, 0.20, 1.65, segs=10, mat_idx=0, rot_euler=(0.02, 0.05, 0.0))
+    add_cyl(bm, (0.12, -0.02, 3.55), 0.20, 0.15, 1.75, segs=10, mat_idx=0, rot_euler=(-0.03, 0.04, 0.0))
+    # 4 primary spreading oak/plane structural limbs
+    limbs = [
+        ((0.68, 0.42, 4.95), (0.13, 0.07), 2.15, (-0.32, 0.48, 0.35)),
+        ((-0.64, 0.48, 5.05), (0.12, 0.065), 2.10, (-0.36, -0.44, -0.30)),
+        ((-0.52, -0.62, 4.85), (0.12, 0.065), 2.05, (0.42, -0.36, 0.25)),
+        ((0.58, -0.56, 5.10), (0.12, 0.065), 2.15, (0.38, 0.40, -0.25)),
+    ]
+    for center, (r0, r1), length, rot in limbs:
+        add_cyl(bm, center, r0, r1, length, segs=7, mat_idx=0, rot_euler=rot)
+    # Lush layered deciduous leafy crown clusters (multi-lobe natural Manhattan plane tree silhouette)
+    crown_lobes = [
+        ((0.05, 0.02, 7.65), (2.25, 2.15, 1.65)),
+        ((1.35, 0.85, 6.25), (1.75, 1.65, 1.35)),
+        ((-1.40, 0.92, 6.35), (1.80, 1.68, 1.38)),
+        ((-1.22, -1.25, 6.10), (1.72, 1.62, 1.30)),
+        ((1.28, -1.18, 6.40), (1.78, 1.70, 1.36)),
+        ((0.0, 1.68, 6.75), (1.58, 1.48, 1.22)),
+        ((0.12, -1.65, 6.65), (1.60, 1.50, 1.24)),
+        ((1.75, -0.10, 6.95), (1.52, 1.48, 1.18)),
+        ((-1.72, -0.15, 6.90), (1.55, 1.45, 1.20)),
+        ((0.55, 0.45, 8.65), (1.50, 1.42, 1.15)),
+        ((-0.62, -0.40, 8.45), (1.45, 1.38, 1.12)),
+    ]
+    for pos, rad in crown_lobes:
+        add_sphere(bm, pos, rad, u_segs=9, v_segs=6, mat_idx=1)
+    finalize_bmesh_object("ManhattanStreetTree", bm, mats, smooth=True, uv_scale=(0.65, 0.65, 0.65))
     export_glb("palm_tree.glb")
 
 
 def build_street_lamp_glb():
-    """Models a modern coastal LED street lamp with bolted flange baseplate grounded at z=0."""
+    """Models a classic slender NYC dark-iron streetlamp grounded flush at z=0."""
     clear_scene()
     m = get_std_materials()
-    mats = [m["chrome"], m["neon_gold"], m["concrete"], m["rubber"]]
+    mats = [m["neon_cyan"], m["neon_gold"], m["concrete"], m["rubber"], m["chrome"]]
     bm = bmesh.new()
-    # Grounded concrete plinth + bolted steel flange
-    add_cyl(bm, (0.0, 0.0, 0.18), 0.30, 0.26, 0.36, segs=12, mat_idx=2)
-    add_cyl(bm, (0.0, 0.0, 0.40), 0.22, 0.18, 0.10, segs=12, mat_idx=3)
-    for k in range(4):
-        ang = k * math.pi * 0.5 + math.pi * 0.25
-        add_cyl(bm, (math.cos(ang) * 0.19, math.sin(ang) * 0.19, 0.47), 0.025, 0.025, 0.05, segs=6, mat_idx=0)
-    # Tapered metallic pole with decorative collar
-    add_cyl(bm, (0.0, 0.0, 4.10), 0.125, 0.072, 7.30, segs=14, mat_idx=0)
-    add_cyl(bm, (0.0, 0.0, 1.35), 0.145, 0.135, 0.16, segs=14, mat_idx=3)
-    # Curved cantilevered arm + luminaire hood + warm LED diffuser
-    add_cyl(bm, (0.58, 0.0, 7.56), 0.062, 0.052, 1.28, segs=10, mat_idx=0, rot_euler=(0.0, math.pi * 0.42, 0.0))
-    add_cyl(bm, (1.42, 0.0, 7.82), 0.052, 0.044, 0.92, segs=10, mat_idx=0, rot_euler=(0.0, math.pi * 0.48, 0.0))
-    add_box(bm, (1.96, 0.0, 7.90), (0.76, 0.38, 0.13), mat_idx=3, bevel_width=0.03)
-    add_box(bm, (1.98, 0.0, 7.82), (0.62, 0.28, 0.05), mat_idx=1)
+    # Granite sidewalk base + fluted dark cast-iron plinth
+    add_cyl(bm, (0.0, 0.0, 0.16), 0.28, 0.24, 0.32, segs=12, mat_idx=2)
+    add_cyl(bm, (0.0, 0.0, 0.62), 0.20, 0.13, 0.64, segs=12, mat_idx=3)
+    # Slender dark painted slate-iron NYC lamp shaft
+    add_cyl(bm, (0.0, 0.0, 4.15), 0.105, 0.062, 6.50, segs=12, mat_idx=0)
+    add_cyl(bm, (0.0, 0.0, 1.45), 0.125, 0.115, 0.14, segs=12, mat_idx=3)
+    # Graceful NYC gooseneck bracket arm + dark iron luminaire + warm 2700K glass diffuser
+    add_cyl(bm, (0.48, 0.0, 7.52), 0.050, 0.044, 1.05, segs=10, mat_idx=0, rot_euler=(0.0, math.pi * 0.38, 0.0))
+    add_cyl(bm, (1.24, 0.0, 7.78), 0.044, 0.038, 0.78, segs=10, mat_idx=0, rot_euler=(0.0, math.pi * 0.48, 0.0))
+    add_cyl(bm, (1.68, 0.0, 7.76), 0.24, 0.10, 0.16, segs=12, mat_idx=3)
+    add_sphere(bm, (1.68, 0.0, 7.64), (0.16, 0.16, 0.18), u_segs=10, v_segs=8, mat_idx=1)
     finalize_bmesh_object("StreetLamp", bm, mats, smooth=True, uv_scale=(1.0, 1.0, 1.0))
     export_glb("street_lamp.glb")
 
@@ -1198,7 +1244,17 @@ def build_stunt_ramp_glb():
 
 
 def main():
-    print("=== EuvGTA: Vice Coast — Blender 5.3.0 Realism v4 Pipeline (27 GLB Assets) ===")
+    if "--nyc-assets" in sys.argv:
+        print("=== EuvGTA: Manhattan — Rebuilding Architectural Buildings & Street Trees ===")
+        build_building_art_deco()
+        build_building_chamfered()
+        build_building_boutique()
+        build_palm_tree_glb()
+        build_street_lamp_glb()
+        print("=== Rebuilt 5 Manhattan architectural & streetscape GLB assets! ===")
+        return
+
+    print("=== EuvGTA: Manhattan — Blender 5.3.0 Pipeline (27 GLB Assets) ===")
     # 1. Articulated Character Torso+Head+Pelvis (5)
     build_character_torso_glb(
         "character_michael.glb",

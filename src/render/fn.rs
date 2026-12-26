@@ -394,6 +394,46 @@ pub(crate) fn aabb_in_frustum(bmin: [f32; 3], bmax: [f32; 3], planes: &[[f32; 4]
     true
 }
 
+/// Computes a smooth nocturnal architectural emissive factor in `[0.0, 1.0]` from normalized time of day.
+///
+/// # Arguments
+///
+/// - `f32` - Normalized time of day in `[0.0, 1.0)`.
+///
+/// # Returns
+///
+/// - `f32` - Smooth emissive modulation factor (`0.0` in daylight/golden hour `0.26..=0.76`, `1.0` at night).
+pub(crate) fn compute_night_glow(time_of_day: f32) -> f32 {
+    let tod: f32 = time_of_day.rem_euclid(1.0);
+    let raw: f32 = if (0.26..=0.76).contains(&tod) {
+        0.0
+    } else if tod > 0.76 {
+        ((tod - 0.76) / 0.09).clamp(0.0, 1.0)
+    } else {
+        ((0.26 - tod) / 0.09).clamp(0.0, 1.0)
+    };
+    raw * raw * (3.0 - 2.0 * raw)
+}
+
+/// Sanitizes a static city point light color into realistic warm 2700K tungsten when neon hues are present.
+///
+/// # Arguments
+///
+/// - `[f32; 3]` - Source light RGB triplet.
+///
+/// # Returns
+///
+/// - `[f32; 3]` - Grounded contemporary architectural point light RGB triplet.
+fn sanitize_street_light_rgb(col: [f32; 3]) -> [f32; 3] {
+    let is_neon_cyan: bool = col[2] > col[0] * 1.15 && col[1] > 0.55;
+    let is_neon_magenta: bool = col[0] > 0.70 && col[2] > 0.45 && col[1] < 0.45;
+    if is_neon_cyan || is_neon_magenta {
+        STREETLAMP_TUNGSTEN_RGB
+    } else {
+        col
+    }
+}
+
 /// Packs up to `max_lights` dynamic GPU local point and spot lights using chunked spatial culling.
 ///
 /// # Arguments
@@ -420,7 +460,8 @@ pub(crate) fn collect_city_local_lights(
     let vehicles: &VehicleSystem = world.get_vehicles();
     let combat: &CombatSystem = world.get_combat();
     let vfx: &VfxSystem = world.get_vfx();
-    let is_night: bool = !(0.24..=0.69).contains(&time_of_day);
+    let night_glow: f32 = compute_night_glow(time_of_day);
+    let is_night: bool = night_glow > 0.15;
     if vfx.get_explosion_flash() > 0.01 && lights.len() < limit {
         let ep: [f32; 3] = vfx.get_explosion_pos();
         let inten: f32 = vfx.get_explosion_flash() * 145.0;
@@ -462,9 +503,9 @@ pub(crate) fn collect_city_local_lights(
         } else if v.get_siren_on() {
             let red: bool = v.get_siren_phase().sin() >= 0.0;
             let col: [f32; 3] = if red {
-                [1.0, 0.1, 0.12]
+                [0.95, 0.12, 0.10]
             } else {
-                [0.1, 0.4, 1.0]
+                [0.12, 0.36, 0.96]
             };
             lights.push(GpuPackedLocalLight::new(
                 [vp[0], vp[1] + 2.2, vp[2], 28.0],
@@ -480,8 +521,18 @@ pub(crate) fn collect_city_local_lights(
             let dir_y: f32 = -0.18;
             let dlen: f32 = (fx * fx + dir_y * dir_y + fz * fz).sqrt().max(1e-4);
             lights.push(GpuPackedLocalLight::new(
-                [vp[0] + fx * 2.2, vp[1] + 0.85, vp[2] + fz * 2.2, 34.0],
-                [1.0, 0.96, 0.86, 42.0],
+                [
+                    vp[0] + fx * 2.2,
+                    vp[1] + 0.85,
+                    vp[2] + fz * 2.2,
+                    HEADLIGHT_SPOT_RANGE,
+                ],
+                [
+                    HEADLIGHT_LED_RGB[0],
+                    HEADLIGHT_LED_RGB[1],
+                    HEADLIGHT_LED_RGB[2],
+                    HEADLIGHT_SPOT_INTENSITY,
+                ],
                 [fx / dlen, dir_y / dlen, fz / dlen, 1.0],
                 [0.90, 0.68, 0.0, 0.0],
             ));
@@ -509,14 +560,18 @@ pub(crate) fn collect_city_local_lights(
         }
     }
     candidates.sort_by(|a: &(f32, usize), b: &(f32, usize)| a.0.total_cmp(&b.0));
+    let scale_i: f32 = if is_night {
+        0.35 + 1.10 * night_glow
+    } else {
+        0.20
+    };
     for (_, idx) in candidates {
         if lights.len() >= limit {
             break;
         }
         let node: StreetLightNode = all_lights[idx];
         let np: [f32; 3] = node.get_pos();
-        let col: [f32; 3] = node.get_color();
-        let scale_i: f32 = if is_night { 1.40 } else { 0.65 };
+        let col: [f32; 3] = sanitize_street_light_rgb(node.get_color());
         lights.push(GpuPackedLocalLight::new(
             [np[0], np[1], np[2], node.get_radius()],
             [col[0], col[1], col[2], node.get_intensity() * scale_i],

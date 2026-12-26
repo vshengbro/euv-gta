@@ -3,7 +3,7 @@ use super::*;
 /// Resolution in pixels of each synthesized seamless PBR texture map.
 pub const PBR_TEX_SIZE: usize = 512;
 
-/// Total number of dedicated 512x512 PBR materials in Vice Coast.
+/// Total number of dedicated 512x512 PBR materials in the Manhattan metropolis.
 pub const MATERIAL_COUNT: usize = 24;
 
 /// Ordered list of all city, nature, and automotive PBR materials.
