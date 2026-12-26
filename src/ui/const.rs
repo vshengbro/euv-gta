@@ -186,3 +186,15 @@ pub(crate) const SETTING_ROW_FPS: &str = "Show FPS Counter";
 pub(crate) const VALUE_ON: &str = "ON";
 pub(crate) const VALUE_OFF: &str = "OFF";
 pub(crate) const RADIO_LABEL_PREFIX: &str = "FM:";
+pub(crate) const LOBBY_BTN_CONTINUE_MOBILE: &str = "CONTINUE SAVED GAME";
+pub(crate) const LOBBY_BTN_PLAY_MOBILE: &str = "NEW FREE ROAM";
+pub(crate) const LOBBY_HINT_CHAR_MOBILE: &str = "PROTAGONIST  (TAP TO SWITCH)";
+pub(crate) const LOBBY_HINT_DISTRICT_MOBILE: &str = "START DISTRICT  (TAP TO CYCLE)";
+pub(crate) const LOBBY_HINT_WEATHER_MOBILE: &str = "WEATHER PRESET  (TAP TO CYCLE)";
+pub(crate) const LOBBY_BTN_SLOTS_MOBILE: &str = "SAVES";
+pub(crate) const LOBBY_BTN_SETTINGS_MOBILE: &str = "SETTINGS";
+pub(crate) const LOBBY_BTN_CONTROLS_MOBILE: &str = "CONTROLS";
+pub(crate) const LOBBY_FOOTER_MOBILE: &str =
+    "Left Pad: Move  |  Right Drag: Look  |  Action Buttons: Fire / Car / Jump";
+pub(crate) const HUD_LABEL_SPECIAL_MOBILE: &str = "SPEC";
+pub(crate) const TOUCH_LABEL_MOVE: &str = "MOVE";

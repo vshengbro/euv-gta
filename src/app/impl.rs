@@ -159,6 +159,16 @@ impl EuvGtaApp {
         Ok(app)
     }
 
+    /// Consumes and returns whether the WebGL2 context was restored since the last frame.
+    ///
+    /// # Returns
+    ///
+    /// - `bool` - `true` once after a `webglcontextrestored` DOM event fires.
+    #[cfg(target_arch = "wasm32")]
+    pub fn take_gl_context_restored() -> bool {
+        WEB_GL_CONTEXT_RESTORED.with(|flag: &Cell<bool>| flag.replace(false))
+    }
+
     /// CLI entrypoint invoked by `main.rs`, parsing `--headless`, `--autoplay`, `--show-trainer`, `--show-settings`, and `--screenshot <path>`.
     pub fn run_cli() {
         let cli_args: Vec<String> = args().collect();

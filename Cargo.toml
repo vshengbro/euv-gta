@@ -31,15 +31,18 @@ lto = "thin"
 js-sys = "0.3.107"
 wasm-bindgen = "0.2.130"
 web-sys = { version = "0.3.107", features = [
+    "Event",
     "Window",
     "DomRect",
     "Element",
     "Storage",
     "Document",
-    "MouseEvent",
     "WheelEvent",
     "EventTarget",
+    "HtmlElement",
     "Performance",
+    "PointerEvent",
     "KeyboardEvent",
     "HtmlCanvasElement",
+    "CssStyleDeclaration",
 ] }

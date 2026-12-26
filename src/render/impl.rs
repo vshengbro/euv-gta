@@ -15,7 +15,7 @@ impl InstanceBatchKey {
         };
         let pso_bits: u64 = (self.get_pso_variant() as u64) << 56;
         let mat_bits: u64 = (self.get_material_index() as u64) << 28;
-        let mesh_bits: u64 = (self.get_base_vertex() as u64) & 0x0FFF_FFFF;
+        let mesh_bits: u64 = (self.get_index_start() as u64) & 0x0FFF_FFFF;
         let hi_bits: u64 = alpha_bit | pso_bits;
         let lo_bits: u64 = mat_bits | mesh_bits;
         hi_bits | lo_bits
@@ -64,7 +64,78 @@ impl GpuCityRenderer {
             light_refresh_cd: 0,
             materials_revision: 1,
             lights_revision: 1,
+            wasm_upload_cursor: 0,
+            wasm_upload_pass: 0,
+            wasm_frame_count: 0,
         }
+    }
+
+    /// Computes Hor+ compensated vertical FOV in degrees for the active viewport aspect ratio.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Requested landscape vertical field of view in degrees.
+    /// - `f32` - Active viewport aspect ratio (`width / height`).
+    ///
+    /// # Returns
+    ///
+    /// - `f32` - Effective vertical field of view in degrees.
+    pub fn effective_fov_deg(base_fov_deg: f32, aspect: f32) -> f32 {
+        compute_effective_fov_deg(base_fov_deg, aspect)
+    }
+
+    /// Computes physical 3D render target dimensions for the viewport, DPR, and quality preset.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Logical viewport width in points.
+    /// - `f32` - Logical viewport height in points.
+    /// - `f32` - Display scale factor.
+    /// - `GraphicsQuality` - Active graphics quality preset.
+    ///
+    /// # Returns
+    ///
+    /// - `(u32, u32)` - Target physical `(width, height)` in pixels.
+    pub fn render_target_dims(
+        vp_w: f32,
+        vp_h: f32,
+        scale: f32,
+        quality: GraphicsQuality,
+    ) -> (u32, u32) {
+        resolve_render_target_dims(vp_w, vp_h, scale, quality)
+    }
+
+    /// Streams pending PBR mip uploads in bounded per-frame batches with a post-compile replay pass for WebGL2.
+    ///
+    /// # Returns
+    ///
+    /// - `Vec<GpuTextureMipUpload>` - Bounded mip upload slice for the current frame.
+    pub fn step_staggered_mip_uploads(&mut self) -> Vec<GpuTextureMipUpload> {
+        let frame_idx: u32 = self.get_wasm_frame_count();
+        self.set_wasm_frame_count(frame_idx.saturating_add(1));
+        let total: usize = self.get_pending_mip_uploads().len();
+        if total == 0 || self.get_wasm_upload_pass() >= 2 {
+            return Vec::new();
+        }
+        let pass: u8 = self.get_wasm_upload_pass();
+        if pass == 1 && frame_idx < WASM_MIP_REPLAY_START_FRAME {
+            return Vec::new();
+        }
+        let cursor: usize = self.get_wasm_upload_cursor();
+        let end: usize = (cursor + WASM_MIP_UPLOADS_PER_FRAME).min(total);
+        let batch: Vec<GpuTextureMipUpload> = self.get_pending_mip_uploads()[cursor..end].to_vec();
+        if end >= total {
+            let next_pass: u8 = pass.saturating_add(1);
+            self.set_wasm_upload_pass(next_pass);
+            self.set_wasm_upload_cursor(0);
+            if next_pass >= 2 {
+                self.get_mut_pending_mip_uploads().clear();
+                self.get_mut_pending_mip_uploads().shrink_to_fit();
+            }
+        } else {
+            self.set_wasm_upload_cursor(end);
+        }
+        batch
     }
 
     /// Queues a prototype mesh instance into instancing buckets so identical mesh slices merge into one GPU draw batch.
@@ -282,12 +353,13 @@ impl GpuCityRenderer {
         let (target_w, target_h): (u32, u32) =
             resolve_render_target_dims(vp_w, vp_h, scale, quality);
         let aspect: f32 = (target_w as f32 / target_h.max(1) as f32).max(0.1);
+        let eff_fov_deg: f32 = Self::effective_fov_deg(cam.get_fov_deg(), aspect);
         let view_proj: [f32; 16] = build_view_proj(
             eye,
             cam.get_forward(),
             params.get_camera_roll(),
             aspect,
-            cam.get_fov_deg().clamp(45.0, 110.0).to_radians(),
+            eff_fov_deg.to_radians(),
             RENDER_NEAR_PLANE,
             2400.0,
         );
@@ -315,13 +387,7 @@ impl GpuCityRenderer {
             || is_night != self.get_cached_lights_night()
             || light_dist_sq > LIGHT_REFRESH_DIST_SQ
             || light_cd == 0;
-        let is_mobile_vp: bool =
-            cfg!(any(target_os = "ios", target_os = "android")) || vp_w.min(vp_h) < 600.0;
-        let light_cap: usize = if is_mobile_vp {
-            quality.max_local_lights().min(MOBILE_MAX_LOCAL_LIGHTS)
-        } else {
-            quality.max_local_lights()
-        };
+        let light_cap: usize = quality.max_local_lights();
         if refresh_lights {
             let fresh_lights: Vec<GpuPackedLocalLight> = collect_city_local_lights(
                 world,
@@ -372,11 +438,31 @@ impl GpuCityRenderer {
         pbr.get_mut_local_lights()
             .extend_from_slice(self.get_cached_lights());
         pbr.set_debug_view_mode(0);
-        if !self.get_pending_mip_uploads().is_empty() {
-            let uploads: Vec<GpuTextureMipUpload> = take(self.get_mut_pending_mip_uploads());
-            pbr.set_texture_uploads(uploads);
-        } else {
-            pbr.get_mut_texture_uploads().clear();
+        #[cfg(target_arch = "wasm32")]
+        {
+            if EuvGtaApp::take_gl_context_restored() {
+                let (_, rebuilt_uploads): (Vec<GpuMaterialData3D>, Vec<GpuTextureMipUpload>) =
+                    build_all_pbr_assets(false);
+                self.set_pending_mip_uploads(rebuilt_uploads);
+                self.set_wasm_upload_cursor(0);
+                self.set_wasm_upload_pass(0);
+                self.set_wasm_frame_count(0);
+            }
+            let uploads: Vec<GpuTextureMipUpload> = self.step_staggered_mip_uploads();
+            if !uploads.is_empty() {
+                pbr.set_texture_uploads(uploads);
+            } else {
+                pbr.get_mut_texture_uploads().clear();
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if !self.get_pending_mip_uploads().is_empty() {
+                let uploads: Vec<GpuTextureMipUpload> = take(self.get_mut_pending_mip_uploads());
+                pbr.set_texture_uploads(uploads);
+            } else {
+                pbr.get_mut_texture_uploads().clear();
+            }
         }
         let mut frame_materials: Vec<GpuMaterialData3D> = take(pbr.get_mut_materials());
         frame_materials.clear();
@@ -447,16 +533,8 @@ impl GpuCityRenderer {
             frame_batches.push(b);
         }
         let dist_scale: f32 = quality.draw_distance_scale();
-        let bldg_cull: f32 = (if is_mobile_vp {
-            MOBILE_BLDG_CULL_DIST
-        } else {
-            BLDG_CULL_DIST
-        }) * dist_scale;
-        let prop_cull: f32 = (if is_mobile_vp {
-            MOBILE_PROP_CULL_DIST
-        } else {
-            PROP_CULL_DIST
-        }) * dist_scale;
+        let bldg_cull: f32 = BLDG_CULL_DIST * dist_scale;
+        let prop_cull: f32 = PROP_CULL_DIST * dist_scale;
         let bldg_cull_sq: f32 = bldg_cull * bldg_cull;
         let prop_cull_sq: f32 = prop_cull * prop_cull;
         let (cx0, cx1, cz0, cz1): (usize, usize, usize, usize) =
@@ -544,11 +622,7 @@ impl GpuCityRenderer {
             let bm: [f32; 16] = trs_mat4([bx, sp[1] + 5.38, bz], sig.get_yaw(), [0.42, 0.42, 0.42]);
             self.queue_box(bm, bulb_mat, false, &mut inst_buckets, &mut tri_count);
         }
-        let sp_cull: f32 = (if is_mobile_vp {
-            MOBILE_STREET_PROP_CULL_DIST
-        } else {
-            STREET_PROP_CULL_DIST
-        }) * dist_scale;
+        let sp_cull: f32 = STREET_PROP_CULL_DIST * dist_scale;
         let sp_cull_sq: f32 = sp_cull * sp_cull;
         for sp in world.get_street_props() {
             if sp.get_exploded() {
@@ -613,16 +687,8 @@ impl GpuCityRenderer {
                 trs_mat4([pp[0], pp[1] + 0.12, pp[2]], -bob_t, [1.25, 0.08, 1.25]);
             self.queue_box(ring_m, ring_mat, false, &mut inst_buckets, &mut tri_count);
         }
-        let veh_cull: f32 = (if is_mobile_vp {
-            MOBILE_VEHICLE_CULL_DIST
-        } else {
-            VEHICLE_CULL_DIST
-        }) * dist_scale;
-        let veh_wheel_lod: f32 = (if is_mobile_vp {
-            MOBILE_VEHICLE_WHEEL_LOD_DIST
-        } else {
-            VEHICLE_WHEEL_LOD_DIST
-        }) * dist_scale;
+        let veh_cull: f32 = VEHICLE_CULL_DIST * dist_scale;
+        let veh_wheel_lod: f32 = VEHICLE_WHEEL_LOD_DIST * dist_scale;
         let veh_cull_sq: f32 = veh_cull * veh_cull;
         let veh_wheel_lod_sq: f32 = veh_wheel_lod * veh_wheel_lod;
         let headlamps_on: bool = is_night || params.get_weather().is_raining();
@@ -640,16 +706,8 @@ impl GpuCityRenderer {
                 &mut tri_count,
             );
         }
-        let npc_cull: f32 = (if is_mobile_vp {
-            MOBILE_NPC_CULL_DIST
-        } else {
-            NPC_CULL_DIST
-        }) * dist_scale;
-        let npc_rig_lod: f32 = (if is_mobile_vp {
-            MOBILE_NPC_CULL_DIST
-        } else {
-            NPC_FULL_RIG_LOD_DIST
-        }) * dist_scale;
+        let npc_cull: f32 = NPC_CULL_DIST * dist_scale;
+        let npc_rig_lod: f32 = NPC_FULL_RIG_LOD_DIST * dist_scale;
         let npc_cull_sq: f32 = npc_cull * npc_cull;
         let npc_rig_lod_sq: f32 = npc_rig_lod * npc_rig_lod;
         for p in npcs.get_peds() {

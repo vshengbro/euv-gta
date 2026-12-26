@@ -156,12 +156,12 @@ impl GraphicsQuality {
     ///
     /// # Returns
     ///
-    /// - `f32` - Render scale cap (`0.75..=2.0`).
+    /// - `f32` - Render scale cap (`0.85..=2.0`).
     pub fn render_scale_cap(self) -> f32 {
         match self {
-            Self::Low => 0.75,
-            Self::Medium => 1.0,
-            Self::High => 1.25,
+            Self::Low => 0.85,
+            Self::Medium => 1.15,
+            Self::High => 1.5,
             Self::Ultra => 2.0,
         }
     }

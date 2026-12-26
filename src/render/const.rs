@@ -34,42 +34,32 @@ pub(crate) const LIGHT_REFRESH_DIST_SQ: f32 = 2.5 * 2.5;
 /// Frame interval between periodic local light cache refreshes.
 pub(crate) const LIGHT_REFRESH_INTERVAL: u8 = 8;
 
-/// Maximum display scale factor applied to mobile phone 3D render targets.
-pub(crate) const MOBILE_MAX_RENDER_SCALE: f32 = 1.0;
+/// Minimum vertical field of view in degrees.
+pub(crate) const RENDER_MIN_FOV_DEG: f32 = 45.0;
 
-/// Maximum total pixel budget (960x540) for mobile phone 3D render targets.
-pub(crate) const MOBILE_MAX_RENDER_PIXELS: f32 = 960.0 * 540.0;
+/// Maximum uncompensated landscape vertical field of view in degrees.
+pub(crate) const RENDER_MAX_LANDSCAPE_FOV_DEG: f32 = 110.0;
 
-/// Mobile local dynamic light budget (4x lighter per-pixel fragment loop than desktop).
-pub(crate) const MOBILE_MAX_LOCAL_LIGHTS: usize = 8;
+/// Maximum Hor+ compensated portrait vertical field of view in degrees.
+pub(crate) const RENDER_MAX_PORTRAIT_FOV_DEG: f32 = 112.0;
 
-/// Mobile draw distance for instanced city props (palms, lamps, ramps).
-pub(crate) const MOBILE_PROP_CULL_DIST: f32 = 120.0;
+/// Maximum logical-to-physical render scale factor across desktop and high-DPR mobile WebGL2 targets.
+pub(crate) const WEB_MAX_RENDER_SCALE: f32 = 2.0;
 
-/// Mobile draw distance for city skyscrapers and buildings.
-pub(crate) const MOBILE_BLDG_CULL_DIST: f32 = 480.0;
+/// Maximum total pixel budget (2560x1600) capping WebGL2 3D render targets against GPU memory exhaustion.
+pub(crate) const WEB_MAX_RENDER_PIXELS: f32 = 2560.0 * 1600.0;
 
-/// Mobile draw distance for destructible street props.
-pub(crate) const MOBILE_STREET_PROP_CULL_DIST: f32 = 65.0;
+/// Logical viewport area threshold below which 3x high-DPR displays receive a sharper render-scale boost.
+pub(crate) const COMPACT_HIDPI_AREA_THRESHOLD: f32 = 450_000.0;
 
-/// Mobile draw distance for vehicle spinning alloy wheels.
-pub(crate) const MOBILE_VEHICLE_WHEEL_LOD_DIST: f32 = 48.0;
+/// High-DPR scale multiplier applied on compact 3x mobile displays while staying well within pixel budgets.
+pub(crate) const COMPACT_HIDPI_SCALE_BOOST: f32 = 1.334;
 
-/// Mobile draw distance for vehicles.
-pub(crate) const MOBILE_VEHICLE_CULL_DIST: f32 = 200.0;
+/// Maximum mipmap texture records streamed per WebAssembly frame to avoid single-frame GPU upload spikes.
+pub(crate) const WASM_MIP_UPLOADS_PER_FRAME: usize = 60;
 
-/// Mobile draw distance for full articulated NPC rigs.
-pub(crate) const MOBILE_NPC_CULL_DIST: f32 = 60.0;
+/// Frame index after which WebAssembly performs a one-time safe texture replay once async shader compilation finishes.
+pub(crate) const WASM_MIP_REPLAY_START_FRAME: u32 = 30;
 
-/// Maximum display scale factor applied to WebAssembly 3D render targets.
-#[cfg(target_arch = "wasm32")]
-pub(crate) const WASM_MAX_RENDER_SCALE: f32 = 1.5;
-
-/// Maximum total pixel budget (2560x1600) for WebAssembly 3D render targets.
-#[cfg(target_arch = "wasm32")]
-pub(crate) const WASM_MAX_RENDER_PIXELS: f32 = 2560.0 * 1600.0;
-
-/// Maximum display scale factor applied to native desktop 3D render targets.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) const NATIVE_MAX_RENDER_SCALE: f32 = 2.0;
+/// Default dynamic entity material name.
 pub(crate) const RENDER_ENTITY_MAT_NAME: &str = "gta_dynamic_entity";

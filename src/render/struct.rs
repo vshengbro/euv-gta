@@ -129,6 +129,15 @@ pub struct GpuCityRenderer {
     /// Monotonic GPU lights revision stamp for steady-state upload skipping.
     #[get(type(copy))]
     pub(crate) lights_revision: u64,
+    /// Streaming cursor into `pending_mip_uploads` on WebAssembly targets.
+    #[get(type(copy))]
+    pub(crate) wasm_upload_cursor: usize,
+    /// Current WebAssembly mip streaming pass (`0` initial, `1` post-compile replay, `2` finished).
+    #[get(type(copy))]
+    pub(crate) wasm_upload_pass: u8,
+    /// Submitted WebAssembly frame counter used to schedule post-compile texture replay.
+    #[get(type(copy))]
+    pub(crate) wasm_frame_count: u32,
 }
 
 /// Read-only bundle of world subsystems passed to [`GpuCityRenderer::submit`].

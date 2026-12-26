@@ -2,6 +2,495 @@ use super::*;
 
 /// Inherent implementation of [`GtaHudRenderer`].
 impl GtaHudRenderer {
+    /// Clamps `val` safely even when dynamic upper bounds dip below `lo` on narrow viewports.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Input scalar value.
+    /// - `f32` - Desired minimum bound.
+    /// - `f32` - Dynamic maximum bound.
+    ///
+    /// # Returns
+    ///
+    /// - `f32` - Finite value clamped into `[lo.min(hi.max(1.0)), hi.max(1.0)]`.
+    pub fn safe_clamp_f32(val: f32, lo: f32, hi: f32) -> f32 {
+        let upper: f32 = if hi.is_finite() { hi.max(1.0) } else { 1.0 };
+        let lower: f32 = if lo.is_finite() { lo.min(upper) } else { upper };
+        if !val.is_finite() {
+            return lower;
+        }
+        val.clamp(lower, upper)
+    }
+
+    /// Fits a panel width inside `vp_w - margin` without ever panicking or overflowing narrow phones.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Viewport width in logical points.
+    /// - `f32` - Combined horizontal margin to preserve.
+    /// - `f32` - Preferred minimum panel width when viewport permits.
+    /// - `f32` - Maximum panel width.
+    ///
+    /// # Returns
+    ///
+    /// - `f32` - Safe panel width strictly inside available horizontal space.
+    pub fn fit_panel_width(vp_w: f32, margin: f32, min_w: f32, max_w: f32) -> f32 {
+        let avail: f32 = (vp_w - margin).max(1.0);
+        let upper: f32 = max_w.min(avail).max(1.0);
+        let lower: f32 = min_w.min(upper);
+        avail.clamp(lower, upper)
+    }
+
+    /// Returns whether point `(px, py)` falls inside `rect`.
+    ///
+    /// # Arguments
+    ///
+    /// - `Rect` - Target bounding rectangle.
+    /// - `f32` - Pointer X coordinate.
+    /// - `f32` - Pointer Y coordinate.
+    ///
+    /// # Returns
+    ///
+    /// - `bool` - `true` when `(px, py)` lies inside `rect`.
+    pub fn rect_contains(rect: Rect, px: f32, py: f32) -> bool {
+        rect.get_width() > 0.0
+            && rect.get_height() > 0.0
+            && px >= rect.get_x()
+            && px <= rect.get_x() + rect.get_width()
+            && py >= rect.get_y()
+            && py <= rect.get_y() + rect.get_height()
+    }
+
+    /// Shrinks a font size down to `min_sz` when `text` would overflow `max_w`.
+    ///
+    /// # Arguments
+    ///
+    /// - `&str` - Text string to fit.
+    /// - `f32` - Maximum horizontal text budget in logical points.
+    /// - `f32` - Preferred font size.
+    /// - `f32` - Minimum readable font size.
+    ///
+    /// # Returns
+    ///
+    /// - `f32` - Fitted font size in `[min_sz, preferred]`.
+    fn fit_text_size(text: &str, max_w: f32, preferred: f32, min_sz: f32) -> f32 {
+        let measured: f32 = Self::measure_text_width(text, preferred);
+        if measured <= max_w || measured <= 1.0 {
+            return preferred;
+        }
+        let ratio: f32 = (max_w / measured).clamp(0.45, 1.0);
+        (preferred * ratio).clamp(min_sz, preferred)
+    }
+
+    /// Computes shared responsive geometry for the Main Title Lobby across Desktop, Portrait, and Landscape viewports.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Viewport width in logical points.
+    /// - `f32` - Viewport height in logical points.
+    /// - `f32` - Effective top safe-area inset.
+    /// - `f32` - Effective bottom safe-area inset.
+    /// - `bool` - Whether a Continue Saved Game action is present.
+    /// - `bool` - Whether mobile touch hints and compact layout rules are active.
+    ///
+    /// # Returns
+    ///
+    /// - `LobbyLayout` - Exact card, button, and footer rectangles shared by draw and input hit-testing.
+    pub fn lobby_layout(
+        vp_w: f32,
+        vp_h: f32,
+        safe_top: f32,
+        safe_bottom: f32,
+        has_continue: bool,
+        touch_active: bool,
+    ) -> LobbyLayout {
+        let foot_text: &str = if touch_active {
+            LOBBY_FOOTER_MOBILE
+        } else {
+            LOBBY_FOOTER
+        };
+        let foot_h: f32 = 26.0;
+        let foot_margin: f32 = if vp_h < 500.0 { 8.0 } else { 14.0 } + safe_bottom;
+        let foot_y: f32 = (vp_h - foot_margin - foot_h).max(safe_top + 8.0);
+        let max_foot_w: f32 = (vp_w - 24.0).max(120.0);
+        let foot_sz: f32 = Self::fit_text_size(foot_text, max_foot_w - 20.0, 11.5, 8.0);
+        let desired_foot_w: f32 = Self::measure_text_width(foot_text, foot_sz) + 28.0;
+        let foot_w: f32 = Self::safe_clamp_f32(desired_foot_w, 180.0, max_foot_w);
+        let foot_x: f32 = ((vp_w - foot_w) * 0.5).max(12.0);
+        let footer_rect: Rect = Rect::new(foot_x, foot_y, foot_w, foot_h);
+        let compact_w: bool = vp_w < 540.0;
+        let compact_h: bool = vp_h < 520.0;
+        let top_pad: f32 = if compact_h {
+            10.0
+        } else if compact_w {
+            14.0
+        } else {
+            36.0
+        };
+        let py: f32 = safe_top + top_pad;
+        let avail_h: f32 = (foot_y - py - 10.0).max(180.0);
+        if compact_h && !compact_w {
+            let px: f32 = 28.0;
+            let pw: f32 = Self::fit_panel_width(vp_w, 56.0, 280.0, 476.0);
+            let pad_x: f32 = 18.0;
+            let inner_w: f32 = (pw - pad_x * 2.0).max(120.0);
+            let title_pos: [f32; 2] = [px + pad_x, py + 12.0];
+            let subtitle_pos: [f32; 2] = [px + pad_x, py + 36.0];
+            let mut cur_y: f32 = py + 54.0;
+            let (continue_rect, play_rect): (Option<Rect>, Rect) = if has_continue {
+                let half_w: f32 = (inner_w - 8.0) * 0.5;
+                let cont: Rect = Rect::new(px + pad_x, cur_y, half_w, 34.0);
+                let play: Rect = Rect::new(px + pad_x + half_w + 8.0, cur_y, half_w, 34.0);
+                cur_y += 42.0;
+                (Some(cont), play)
+            } else {
+                let play: Rect = Rect::new(px + pad_x, cur_y, inner_w, 36.0);
+                cur_y += 44.0;
+                (None, play)
+            };
+            let protagonist_rect: Rect = Rect::new(px + pad_x, cur_y, inner_w, 54.0);
+            cur_y += 62.0;
+            let sel_w: f32 = (inner_w - 8.0) * 0.5;
+            let district_rect: Rect = Rect::new(px + pad_x, cur_y, sel_w, 48.0);
+            let weather_rect: Rect = Rect::new(px + pad_x + sel_w + 8.0, cur_y, sel_w, 48.0);
+            cur_y += 56.0;
+            let sub_w: f32 = (inner_w - 16.0) / 3.0;
+            let sub_rects: [Rect; 3] = [
+                Rect::new(px + pad_x, cur_y, sub_w, 30.0),
+                Rect::new(px + pad_x + sub_w + 8.0, cur_y, sub_w, 30.0),
+                Rect::new(px + pad_x + (sub_w + 8.0) * 2.0, cur_y, sub_w, 30.0),
+            ];
+            let ph: f32 = (cur_y + 30.0 + 12.0 - py).min(avail_h);
+            return LobbyLayout {
+                card_rect: Rect::new(px, py, pw, ph),
+                title_pos,
+                title_size: 20.0,
+                subtitle_pos,
+                subtitle_size: 9.0,
+                continue_rect,
+                play_rect,
+                protagonist_rect,
+                district_rect,
+                weather_rect,
+                sub_rects,
+                footer_rect,
+                compact_height: true,
+                side_by_side_selectors: true,
+            };
+        }
+        let px: f32 = if compact_w { 12.0 } else { 44.0 };
+        let pw: f32 = Self::fit_panel_width(vp_w, px * 2.0, 220.0, 448.0);
+        let pad_x: f32 = if vp_w < 360.0 { 14.0 } else { 22.0 };
+        let inner_w: f32 = (pw - pad_x * 2.0).max(120.0);
+        let base_ph: f32 = if has_continue { 482.0 } else { 428.0 };
+        let scale_y: f32 = (avail_h / base_ph).clamp(0.62, 1.0);
+        let title_size: f32 = if compact_w {
+            24.0 * scale_y.max(0.82)
+        } else {
+            28.0 * scale_y.max(0.82)
+        };
+        let subtitle_size: f32 = if compact_w { 9.5 } else { 10.5 };
+        let title_pos: [f32; 2] = [px + pad_x, py + 18.0 * scale_y];
+        let subtitle_pos: [f32; 2] = [px + pad_x, py + 52.0 * scale_y];
+        let mut cur_y: f32 = py + 80.0 * scale_y;
+        let continue_rect: Option<Rect> = if has_continue {
+            let h: f32 = 42.0 * scale_y;
+            let r: Rect = Rect::new(px + pad_x, cur_y, inner_w, h);
+            cur_y += 52.0 * scale_y;
+            Some(r)
+        } else {
+            None
+        };
+        let play_h: f32 = 44.0 * scale_y;
+        let play_rect: Rect = Rect::new(px + pad_x, cur_y, inner_w, play_h);
+        cur_y += 56.0 * scale_y;
+        let prot_h: f32 = 76.0 * scale_y;
+        let protagonist_rect: Rect = Rect::new(px + pad_x, cur_y, inner_w, prot_h);
+        cur_y += 86.0 * scale_y;
+        let dist_h: f32 = 54.0 * scale_y;
+        let district_rect: Rect = Rect::new(px + pad_x, cur_y, inner_w, dist_h);
+        cur_y += 64.0 * scale_y;
+        let wx_h: f32 = 54.0 * scale_y;
+        let weather_rect: Rect = Rect::new(px + pad_x, cur_y, inner_w, wx_h);
+        cur_y += 66.0 * scale_y;
+        let sub_h: f32 = 34.0 * scale_y;
+        let sub_w: f32 = (inner_w - 16.0) / 3.0;
+        let sub_rects: [Rect; 3] = [
+            Rect::new(px + pad_x, cur_y, sub_w, sub_h),
+            Rect::new(px + pad_x + sub_w + 8.0, cur_y, sub_w, sub_h),
+            Rect::new(px + pad_x + (sub_w + 8.0) * 2.0, cur_y, sub_w, sub_h),
+        ];
+        let ph: f32 = (cur_y + sub_h + 16.0 * scale_y - py).min(avail_h);
+        LobbyLayout {
+            card_rect: Rect::new(px, py, pw, ph),
+            title_pos,
+            title_size,
+            subtitle_pos,
+            subtitle_size,
+            continue_rect,
+            play_rect,
+            protagonist_rect,
+            district_rect,
+            weather_rect,
+            sub_rects,
+            footer_rect,
+            compact_height: scale_y < 0.92,
+            side_by_side_selectors: false,
+        }
+    }
+
+    /// Computes non-overlapping gameplay HUD rectangles across Desktop, Mobile Portrait, and Mobile Landscape viewports.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Viewport width in logical points.
+    /// - `f32` - Viewport height in logical points.
+    /// - `f32` - Effective top safe-area inset.
+    /// - `f32` - Effective bottom safe-area inset.
+    /// - `bool` - Whether mobile touch controls and layout rules are active.
+    /// - `bool` - Whether any cheat flags are active (widens desktop FPS badge).
+    ///
+    /// # Returns
+    ///
+    /// - `GameplayHudLayout` - Non-overlapping HUD and touch geometry shared by render and input handling.
+    pub fn gameplay_hud_layout(
+        vp_w: f32,
+        vp_h: f32,
+        safe_top: f32,
+        safe_bottom: f32,
+        touch_active: bool,
+        has_active_cheats: bool,
+    ) -> GameplayHudLayout {
+        let zero_rect: Rect = Rect::new(0.0, 0.0, 0.0, 0.0);
+        if !touch_active {
+            let fps_w: f32 = if has_active_cheats { 286.0 } else { 208.0 };
+            let fps_rect: Rect = Rect::new(18.0, safe_top + 16.0, fps_w, 26.0);
+            let status_w: f32 = Self::fit_panel_width(vp_w, 36.0, 210.0, 286.0);
+            let status_rect: Rect =
+                Rect::new(vp_w - status_w - 18.0, safe_top + 16.0, status_w, 184.0);
+            let sz: f32 = MINIMAP_SIZE;
+            let vitals_h: f32 = 34.0;
+            let map_y: f32 = (vp_h - safe_bottom - 20.0 - vitals_h - 7.0 - sz).max(safe_top + 56.0);
+            let minimap_rect: Rect = Rect::new(18.0, map_y, sz, sz);
+            let vitals_rect: Rect = Rect::new(18.0, map_y + sz + 7.0, sz, vitals_h);
+            let speedo_rect: Rect = Rect::new(
+                (vp_w - 242.0 - 18.0).max(18.0 + sz + 12.0),
+                (vp_h - safe_bottom - 104.0 - 22.0).max(safe_top + 210.0),
+                242.0,
+                104.0,
+            );
+            let center_left: f32 = fps_rect.get_x() + fps_rect.get_width() + 16.0;
+            let center_right: f32 = status_rect.get_x() - 16.0;
+            let center_w: f32 = (center_right - center_left).clamp(180.0, 560.0);
+            let center_x: f32 =
+                center_left + ((center_right - center_left) - center_w).max(0.0) * 0.5;
+            let mission_bounds: Rect =
+                Rect::new(center_x, safe_top + 16.0, center_w.min(460.0), 56.0);
+            let toast_bounds: Rect = Rect::new(center_x, safe_top + 82.0, center_w, 32.0);
+            return GameplayHudLayout {
+                pause_rect: zero_rect,
+                fps_rect,
+                status_rect,
+                toast_bounds,
+                mission_bounds,
+                minimap_rect,
+                vitals_rect,
+                joystick_center: [0.0, 0.0],
+                joystick_radius: 0.0,
+                joystick_bounds: zero_rect,
+                btn_fire_rect: zero_rect,
+                btn_car_rect: zero_rect,
+                btn_jump_rect: zero_rect,
+                speedo_rect,
+                compact_status: false,
+                compact_fps: false,
+            };
+        }
+        let pad: f32 = if vp_w < 360.0 { 10.0 } else { 12.0 };
+        let top_y: f32 = safe_top + 12.0;
+        let pause_rect: Rect = Rect::new(pad, top_y, 38.0, 38.0);
+        if vp_w < 640.0 {
+            let status_w: f32 = Self::safe_clamp_f32(vp_w * 0.56, 176.0, 224.0);
+            let status_h: f32 = 152.0;
+            let status_x: f32 = (vp_w - status_w - pad).max(pad);
+            let status_rect: Rect = Rect::new(status_x, top_y, status_w, status_h);
+            let fps_max_w: f32 = (status_x - pad - 8.0).max(74.0);
+            let fps_w: f32 = fps_max_w.min(116.0);
+            let fps_rect: Rect = Rect::new(pad, top_y + 44.0, fps_w, 22.0);
+            let toast_y: f32 = status_rect.get_y() + status_rect.get_height() + 10.0;
+            let banner_w: f32 = Self::fit_panel_width(vp_w, pad * 2.0, 160.0, 560.0);
+            let banner_x: f32 = (vp_w - banner_w) * 0.5;
+            let toast_bounds: Rect = Rect::new(banner_x, toast_y, banner_w, 32.0);
+            let mission_bounds: Rect = Rect::new(banner_x, toast_y, banner_w.min(460.0), 56.0);
+            let joy_r: f32 = if vp_w < 360.0 { 38.0 } else { 44.0 };
+            let joy_cx: f32 = pad + joy_r + 6.0;
+            let joy_cy: f32 = vp_h - safe_bottom - 16.0 - joy_r;
+            let joystick_bounds: Rect =
+                Rect::new(joy_cx - joy_r, joy_cy - joy_r, joy_r * 2.0, joy_r * 2.0);
+            let minimap_sz: f32 = if vp_w < 360.0 || vp_h < 640.0 {
+                92.0
+            } else {
+                112.0
+            };
+            let vitals_h: f32 = 30.0;
+            let map_y: f32 =
+                (joy_cy - joy_r - 14.0 - vitals_h - 6.0 - minimap_sz).max(toast_y + 40.0);
+            let minimap_rect: Rect = Rect::new(pad, map_y, minimap_sz, minimap_sz);
+            let vitals_rect: Rect = Rect::new(pad, map_y + minimap_sz + 6.0, minimap_sz, vitals_h);
+            let bs: f32 = if vp_w < 360.0 { 44.0 } else { 50.0 };
+            let gap: f32 = 8.0;
+            let rx: f32 = vp_w - pad - bs;
+            let by: f32 = vp_h - safe_bottom - 16.0 - bs;
+            let btn_fire_rect: Rect = Rect::new(rx, by, bs, bs);
+            let btn_car_rect: Rect = Rect::new(rx - bs - gap, by, bs, bs);
+            let btn_jump_rect: Rect = Rect::new(rx, by - bs - gap, bs, bs);
+            let sp_avail_w: f32 = (vp_w - (pad + minimap_sz + 14.0) - pad).max(120.0);
+            let sp_w: f32 = Self::safe_clamp_f32(sp_avail_w, 128.0, 168.0);
+            let sp_h: f32 = 82.0;
+            let sp_x: f32 = vp_w - pad - sp_w;
+            let sp_y: f32 = (btn_jump_rect.get_y() - 12.0 - sp_h).max(toast_y + 40.0);
+            let speedo_rect: Rect = Rect::new(sp_x, sp_y, sp_w, sp_h);
+            return GameplayHudLayout {
+                pause_rect,
+                fps_rect,
+                status_rect,
+                toast_bounds,
+                mission_bounds,
+                minimap_rect,
+                vitals_rect,
+                joystick_center: [joy_cx, joy_cy],
+                joystick_radius: joy_r,
+                joystick_bounds,
+                btn_fire_rect,
+                btn_car_rect,
+                btn_jump_rect,
+                speedo_rect,
+                compact_status: true,
+                compact_fps: true,
+            };
+        }
+        let status_w: f32 = 248.0;
+        let status_h: f32 = 148.0;
+        let status_rect: Rect = Rect::new(vp_w - pad - status_w, top_y, status_w, status_h);
+        let fps_max_w: f32 = (status_rect.get_x() - (pad + 46.0) - 12.0).max(120.0);
+        let fps_pref: f32 = if has_active_cheats { 250.0 } else { 196.0 };
+        let fps_rect: Rect = Rect::new(pad + 46.0, top_y, fps_pref.min(fps_max_w), 24.0);
+        let lane_left: f32 = pad;
+        let lane_right: f32 = (status_rect.get_x() - 12.0).max(lane_left + 140.0);
+        let lane_w: f32 = (lane_right - lane_left).min(480.0);
+        let lane_x: f32 = lane_left + ((lane_right - lane_left) - lane_w).max(0.0) * 0.5;
+        let lane_y: f32 = pause_rect.get_y() + pause_rect.get_height() + 8.0;
+        let toast_bounds: Rect = Rect::new(lane_x, lane_y, lane_w, 32.0);
+        let mission_bounds: Rect = Rect::new(lane_x, lane_y, lane_w.min(420.0), 56.0);
+        let joy_r: f32 = 42.0;
+        let joy_cx: f32 = pad + joy_r + 6.0;
+        let joy_cy: f32 = vp_h - safe_bottom - 14.0 - joy_r;
+        let joystick_bounds: Rect =
+            Rect::new(joy_cx - joy_r, joy_cy - joy_r, joy_r * 2.0, joy_r * 2.0);
+        let minimap_sz: f32 = 104.0;
+        let vitals_h: f32 = 30.0;
+        let map_x: f32 = joy_cx + joy_r + 14.0;
+        let map_y: f32 =
+            (vp_h - safe_bottom - 12.0 - vitals_h - 6.0 - minimap_sz).max(top_y + 56.0);
+        let minimap_rect: Rect = Rect::new(map_x, map_y, minimap_sz, minimap_sz);
+        let vitals_rect: Rect = Rect::new(map_x, map_y + minimap_sz + 6.0, minimap_sz, vitals_h);
+        let bs: f32 = 48.0;
+        let gap: f32 = 8.0;
+        let rx: f32 = vp_w - pad - bs;
+        let by: f32 = vp_h - safe_bottom - 12.0 - bs;
+        let btn_fire_rect: Rect = Rect::new(rx, by, bs, bs);
+        let btn_car_rect: Rect = Rect::new(rx - bs - gap, by, bs, bs);
+        let btn_jump_rect: Rect = Rect::new(rx, by - bs - gap, bs, bs);
+        let sp_w: f32 = 156.0;
+        let sp_h: f32 = 80.0;
+        let sp_x: f32 = (btn_car_rect.get_x() - 12.0 - sp_w).max(map_x + minimap_sz + 12.0);
+        let sp_y: f32 = vp_h - safe_bottom - 12.0 - sp_h;
+        let speedo_rect: Rect = Rect::new(sp_x, sp_y, sp_w, sp_h);
+        GameplayHudLayout {
+            pause_rect,
+            fps_rect,
+            status_rect,
+            toast_bounds,
+            mission_bounds,
+            minimap_rect,
+            vitals_rect,
+            joystick_center: [joy_cx, joy_cy],
+            joystick_radius: joy_r,
+            joystick_bounds,
+            btn_fire_rect,
+            btn_car_rect,
+            btn_jump_rect,
+            speedo_rect,
+            compact_status: true,
+            compact_fps: false,
+        }
+    }
+
+    /// Computes shared responsive bounds `(x, y, w, h, rows_y, row_pitch)` for the Pause Menu modal.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Viewport width in logical points.
+    /// - `f32` - Viewport height in logical points.
+    ///
+    /// # Returns
+    ///
+    /// - `(f32, f32, f32, f32, f32, f32)` - Modal `(mx, my, mw, mh, rows_y, row_pitch)`.
+    pub fn pause_modal_metrics(vp_w: f32, vp_h: f32) -> (f32, f32, f32, f32, f32, f32) {
+        let mw: f32 = Self::fit_panel_width(vp_w, 24.0, 220.0, 440.0);
+        let mh: f32 = Self::safe_clamp_f32(vp_h - 24.0, 240.0, 434.0);
+        let mx: f32 = (vp_w - mw) * 0.5;
+        let my: f32 = (vp_h - mh) * 0.5;
+        let header_h: f32 = if mh < 360.0 { 44.0 } else { 62.0 };
+        let footer_h: f32 = if mh < 360.0 { 26.0 } else { 36.0 };
+        let row_pitch: f32 = ((mh - header_h - footer_h) / 7.0).clamp(24.0, 48.0);
+        (mx, my, mw, mh, my + header_h, row_pitch)
+    }
+
+    /// Computes shared responsive bounds `(x, y, w, h, rows_y, row_pitch)` for the Settings modal.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Viewport width in logical points.
+    /// - `f32` - Viewport height in logical points.
+    ///
+    /// # Returns
+    ///
+    /// - `(f32, f32, f32, f32, f32, f32)` - Modal `(mx, my, mw, mh, rows_y, row_pitch)`.
+    pub fn settings_modal_metrics(vp_w: f32, vp_h: f32) -> (f32, f32, f32, f32, f32, f32) {
+        let mw: f32 = Self::fit_panel_width(vp_w, 24.0, 240.0, 540.0);
+        let mh: f32 = Self::safe_clamp_f32(vp_h - 24.0, 260.0, 436.0);
+        let mx: f32 = (vp_w - mw) * 0.5;
+        let my: f32 = (vp_h - mh) * 0.5;
+        let header_h: f32 = if mh < 360.0 { 42.0 } else { 56.0 };
+        let footer_h: f32 = if mh < 360.0 { 26.0 } else { 38.0 };
+        let row_pitch: f32 =
+            ((mh - header_h - footer_h) / SETTINGS_ROW_COUNT as f32).clamp(20.0, 33.0);
+        (mx, my, mw, mh, my + header_h, row_pitch)
+    }
+
+    /// Computes shared responsive bounds `(x, y, w, h, rows_y, row_pitch)` for the Save Slots modal.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Viewport width in logical points.
+    /// - `f32` - Viewport height in logical points.
+    ///
+    /// # Returns
+    ///
+    /// - `(f32, f32, f32, f32, f32, f32)` - Modal `(mx, my, mw, mh, rows_y, row_pitch)`.
+    pub fn save_slots_modal_metrics(vp_w: f32, vp_h: f32) -> (f32, f32, f32, f32, f32, f32) {
+        let mw: f32 = Self::fit_panel_width(vp_w, 24.0, 240.0, 560.0);
+        let mh: f32 = Self::safe_clamp_f32(vp_h - 24.0, 240.0, 380.0);
+        let mx: f32 = (vp_w - mw) * 0.5;
+        let my: f32 = (vp_h - mh) * 0.5;
+        let header_h: f32 = if mh < 320.0 { 42.0 } else { 60.0 };
+        let footer_h: f32 = if mh < 320.0 { 28.0 } else { 40.0 };
+        let row_pitch: f32 =
+            ((mh - header_h - footer_h) / SAVE_SLOT_COUNT as f32).clamp(42.0, 68.0);
+        (mx, my, mw, mh, my + header_h, row_pitch)
+    }
+
     /// Computes the shared dynamic layout bounds `(x, y, width, height, max_visible_rows)` for the Cheat Trainer panel.
     ///
     /// # Arguments
@@ -20,13 +509,13 @@ impl GtaHudRenderer {
         safe_top: f32,
         item_count: usize,
     ) -> (f32, f32, f32, f32, usize) {
-        let tw: f32 = (vp_w - 36.0).clamp(340.0, 524.0);
-        let tx: f32 = 22.0;
-        let ty: f32 = safe_top + 54.0;
-        let avail_h: f32 = (vp_h - ty - 252.0).max(248.0);
-        let max_vis: usize = (((avail_h - 140.0) / 30.0) as usize).clamp(3, 12);
+        let tx: f32 = if vp_w < 540.0 { 12.0 } else { 22.0 };
+        let tw: f32 = Self::fit_panel_width(vp_w, tx * 2.0, 220.0, 524.0);
+        let ty: f32 = safe_top + if vp_h < 500.0 { 14.0 } else { 54.0 };
+        let avail_h: f32 = (vp_h - ty - 16.0).max(180.0);
+        let max_vis: usize = (((avail_h - 140.0).max(30.0) / 30.0) as usize).clamp(3, 12);
         let visible_rows: usize = item_count.clamp(1, max_vis);
-        let th: f32 = (140.0 + visible_rows as f32 * 30.0).min(avail_h.max(230.0));
+        let th: f32 = (140.0 + visible_rows as f32 * 30.0).min(avail_h);
         (tx, ty, tw, th, max_vis)
     }
 
@@ -126,7 +615,7 @@ impl GtaHudRenderer {
             );
         }
         let sun_x: f32 = (w * 0.68 + (cam_yaw * 0.35).sin() * w * 0.14).clamp(w * 0.28, w * 0.84);
-        let sun_y: f32 = (horizon_y - h * 0.14).clamp(56.0, horizon_y - 36.0);
+        let sun_y: f32 = Self::safe_clamp_f32(horizon_y - h * 0.14, 56.0, horizon_y - 36.0);
         let sun_glow: [f32; 3] = [
             (horizon[0] * 1.35 + 0.25).min(2.2),
             (horizon[1] * 1.15 + 0.12).min(1.8),
@@ -347,23 +836,37 @@ impl GtaHudRenderer {
             let a: u8 = (snap.get_damage_flash() * 90.0).clamp(0.0, 110.0) as u8;
             ctx.fill_rect(Rect::new(0.0, 0.0, w, h), Color::rgba(240, 26, 32, a));
         }
-        Self::draw_minimap(ctx, city, vehicles, npcs, snap);
-        Self::draw_top_right_panel(ctx, combat, snap);
+        let hud_layout: GameplayHudLayout = Self::gameplay_hud_layout(
+            w,
+            h,
+            snap.get_safe_top(),
+            snap.get_safe_bottom(),
+            snap.get_touch_active(),
+            snap.get_active_cheats_count() > 0,
+        );
+        Self::draw_minimap(ctx, city, vehicles, npcs, snap, hud_layout);
+        Self::draw_top_right_panel(ctx, combat, snap, hud_layout);
         if snap.get_settings().get_show_fps() && !snap.get_show_debug() {
-            Self::draw_compact_fps_badge(ctx, snap);
+            Self::draw_compact_fps_badge(ctx, snap, hud_layout);
         }
         if let Some(v_idx) = snap.get_active_vehicle()
             && let Some(v) = vehicles.get_vehicles().get(v_idx)
         {
-            Self::draw_speedometer(ctx, v, w, h);
+            Self::draw_speedometer(ctx, v, hud_layout);
         }
         if let Some(mission) = snap.get_active_mission() {
-            Self::draw_mission_banner(ctx, mission, w, snap.get_safe_top());
+            Self::draw_mission_banner(ctx, mission, hud_layout.get_mission_bounds());
         }
         if snap.get_profile().get_busted_progress() > 0.05 {
-            let bw: f32 = (w - 24.0).clamp(180.0, 360.0);
-            let bx: f32 = (w - bw) * 0.5;
-            let by: f32 = snap.get_safe_top() + if w < 860.0 { 232.0 } else { 124.0 };
+            let tb: Rect = hud_layout.get_toast_bounds();
+            let bw: f32 = tb.get_width().min(360.0);
+            let bx: f32 = tb.get_x() + (tb.get_width() - bw) * 0.5;
+            let by: f32 = tb.get_y()
+                + if snap.get_active_mission().is_some() {
+                    64.0
+                } else {
+                    40.0
+                };
             ctx.fill_rect(Rect::new(bx, by, bw, 34.0), Color::rgba(24, 16, 46, 232));
             ctx.fill_rect(
                 Rect::new(
@@ -414,23 +917,25 @@ impl GtaHudRenderer {
             && snap.get_phase() == GamePhase::Playing
             && snap.get_active_modal() == MenuModal::None
         {
-            let pw: f32 = (w - 24.0).clamp(180.0, 380.0);
+            let pw: f32 = Self::fit_panel_width(w, 24.0, 180.0, 380.0);
             let px: f32 = (w - pw) * 0.5;
-            let py: f32 = h - 94.0;
+            let py: f32 = h - 94.0 - snap.get_safe_bottom();
             ctx.fill_rect(
                 Rect::new(px - 1.0, py - 1.0, pw + 2.0, 32.0),
                 Color::rgba(62, 245, 255, 160),
             );
             ctx.fill_rect(Rect::new(px, py, pw, 30.0), Color::rgba(14, 18, 34, 224));
+            let prompt_sz: f32 = Self::fit_text_size(snap.get_prompt_text(), pw - 24.0, 13.5, 9.5);
+            let prompt_x: f32 = Self::centered_text_x(px, pw, snap.get_prompt_text(), prompt_sz);
             ctx.draw_text(
-                Point::new(px + 14.0, py + 7.0),
+                Point::new(prompt_x, py + 7.0),
                 snap.get_prompt_text().clone(),
-                13.5,
+                prompt_sz,
                 Color::rgba(62, 245, 255, 255),
             );
         }
         if !snap.get_achievement_banner().is_empty() {
-            let aw: f32 = (w - 24.0).clamp(240.0, 440.0);
+            let aw: f32 = Self::fit_panel_width(w, 24.0, 200.0, 440.0);
             let ax: f32 = (w - aw) * 0.5;
             let ay: f32 = snap.get_safe_top() + 18.0;
             ctx.fill_rect(
@@ -446,14 +951,20 @@ impl GtaHudRenderer {
             );
         }
         if !snap.get_toast_text().is_empty() {
-            let font_sz: f32 = if w < 480.0 { 11.5 } else { 13.5 };
-            let text_w: f32 = Self::measure_text_width(snap.get_toast_text(), font_sz) + 32.0;
-            let tw: f32 = text_w.clamp(220.0, (w - 24.0).min(560.0));
-            let tx: f32 = (w - tw) * 0.5;
+            let tb: Rect = hud_layout.get_toast_bounds();
+            let max_tw: f32 = tb.get_width().max(120.0);
+            let pref_sz: f32 = if w < 480.0 { 11.5 } else { 13.0 };
+            let font_sz: f32 =
+                Self::fit_text_size(snap.get_toast_text(), max_tw - 24.0, pref_sz, 8.5);
+            let text_w: f32 = Self::measure_text_width(snap.get_toast_text(), font_sz) + 28.0;
+            let tw: f32 = Self::safe_clamp_f32(text_w, 160.0, max_tw);
+            let tx: f32 = tb.get_x() + (tb.get_width() - tw) * 0.5;
             let ty: f32 = if snap.get_trainer_open() {
-                h - 92.0
+                h - 92.0 - snap.get_safe_bottom()
+            } else if snap.get_active_mission().is_some() && snap.get_touch_active() {
+                hud_layout.get_mission_bounds().get_y() + 62.0
             } else {
-                snap.get_safe_top() + if w < 860.0 { 190.0 } else { 82.0 }
+                tb.get_y()
             };
             ctx.fill_rect(
                 Rect::new(tx - 1.0, ty - 1.0, tw + 2.0, 34.0),
@@ -475,11 +986,17 @@ impl GtaHudRenderer {
             && snap.get_active_modal() == MenuModal::None
             && snap.get_phase() == GamePhase::Playing
         {
-            let hint_sz: f32 = if w < 520.0 { 10.5 } else { 12.0 };
-            let bw: f32 = (Self::measure_text_width(HUD_CLICK_TO_LOCK, hint_sz) + 32.0)
-                .clamp(240.0, w - 24.0);
+            let max_bw: f32 = (w - 24.0).max(120.0);
+            let pref_hint: f32 = if w < 520.0 { 10.5 } else { 12.0 };
+            let hint_sz: f32 =
+                Self::fit_text_size(HUD_CLICK_TO_LOCK, max_bw - 24.0, pref_hint, 8.0);
+            let bw: f32 = Self::safe_clamp_f32(
+                Self::measure_text_width(HUD_CLICK_TO_LOCK, hint_sz) + 32.0,
+                160.0,
+                max_bw,
+            );
             let bx: f32 = (w - bw) * 0.5;
-            let bot_pad: f32 = if h > w && w < 920.0 { 32.0 } else { 0.0 };
+            let bot_pad: f32 = snap.get_safe_bottom();
             ctx.fill_rect(
                 Rect::new(bx, h - 42.0 - bot_pad, bw, 28.0),
                 Color::rgba(12, 16, 28, 216),
@@ -511,7 +1028,7 @@ impl GtaHudRenderer {
             && !snap.get_trainer_open()
             && snap.get_active_modal() == MenuModal::None
         {
-            Self::draw_touch_controls(ctx, snap, w, h);
+            Self::draw_touch_controls(ctx, snap, hud_layout);
         }
     }
 
@@ -541,117 +1058,171 @@ impl GtaHudRenderer {
         }
     }
 
-    /// Draws a crisp unobtrusive top-left FPS and quality preset badge.
+    /// Draws a crisp unobtrusive top-left FPS and quality preset badge without overlapping the status panel.
     ///
     /// # Arguments
     ///
     /// - `&mut GameRenderContext<'_>` - Active render context.
     /// - `&HudSnapshot` - Current HUD state.
-    fn draw_compact_fps_badge(ctx: &mut GameRenderContext<'_>, snap: &HudSnapshot) {
-        let bx: f32 = if snap.get_touch_active() { 62.0 } else { 18.0 };
-        let by: f32 = snap.get_safe_top() + 16.0;
-        let cheat_tag: String = if snap.get_active_cheats_count() > 0 {
-            format!("  |  CHEATS: {}", snap.get_active_cheats_count())
+    /// - `GameplayHudLayout` - Precomputed non-overlapping HUD layout rectangles.
+    fn draw_compact_fps_badge(
+        ctx: &mut GameRenderContext<'_>,
+        snap: &HudSnapshot,
+        layout: GameplayHudLayout,
+    ) {
+        let rect: Rect = layout.get_fps_rect();
+        let label: String = if layout.get_compact_fps() {
+            format!(
+                "{:.0} FPS | {}",
+                snap.get_fps(),
+                snap.get_settings().get_quality().name()
+            )
         } else {
-            String::new()
+            let cheat_tag: String = if snap.get_active_cheats_count() > 0 {
+                format!("  |  CHEATS: {}", snap.get_active_cheats_count())
+            } else {
+                String::new()
+            };
+            format!(
+                "{:.0} FPS  |  {}  |  {}{}",
+                snap.get_fps(),
+                snap.get_settings().get_quality().name(),
+                snap.get_camera_mode().name(),
+                cheat_tag
+            )
         };
-        let label: String = format!(
-            "{:.0} FPS  |  {}  |  {}{}",
-            snap.get_fps(),
-            snap.get_settings().get_quality().name(),
-            snap.get_camera_mode().name(),
-            cheat_tag
+        let font_sz: f32 = Self::fit_text_size(
+            &label,
+            (rect.get_width() - 14.0).max(40.0),
+            if layout.get_compact_fps() { 10.5 } else { 11.5 },
+            8.5,
         );
-        let bw: f32 = if snap.get_active_cheats_count() > 0 {
-            286.0
-        } else {
-            208.0
-        };
-        ctx.fill_rect(Rect::new(bx, by, bw, 26.0), Color::rgba(10, 14, 28, 206));
+        ctx.fill_rect(rect, Color::rgba(10, 14, 28, 206));
         ctx.draw_text(
-            Point::new(bx + 10.0, by + 6.0),
+            Point::new(
+                rect.get_x() + 8.0,
+                rect.get_y() + (rect.get_height() - font_sz) * 0.5 - 1.0,
+            ),
             label,
-            11.5,
+            font_sz,
             Color::rgba(116, 245, 178, 248),
         );
     }
 
-    /// Draws minimal floating swipe-move ring and safe-area-aware mobile action buttons.
+    /// Draws the always-visible virtual movement joystick, pause button, and mobile action buttons.
     ///
     /// # Arguments
     ///
     /// - `&mut GameRenderContext<'_>` - Active render context.
     /// - `&HudSnapshot` - Current HUD state snapshot.
-    /// - `f32` - Viewport width in logical points.
-    /// - `f32` - Viewport height in logical points.
+    /// - `GameplayHudLayout` - Precomputed non-overlapping HUD layout rectangles.
     fn draw_touch_controls(
         ctx: &mut GameRenderContext<'_>,
         snap: &HudSnapshot,
-        vp_w: f32,
-        vp_h: f32,
+        layout: GameplayHudLayout,
     ) {
-        let safe_top: f32 = snap.get_safe_top();
-        let pause_r: Rect = Rect::new(12.0, safe_top + 16.0, 40.0, 40.0);
-        ctx.fill_rect(pause_r, Color::rgba(14, 18, 34, 206));
+        let pause_r: Rect = layout.get_pause_rect();
+        ctx.fill_rect(pause_r, Color::rgba(14, 18, 34, 214));
+        let pause_tx: f32 = Self::centered_text_x(
+            pause_r.get_x(),
+            pause_r.get_width(),
+            TOUCH_LABEL_PAUSE,
+            14.0,
+        );
         ctx.draw_text(
-            Point::new(24.0, safe_top + 27.0),
+            Point::new(pause_tx, pause_r.get_y() + 10.0),
             TOUCH_LABEL_PAUSE.to_string(),
             14.0,
             Color::rgba(240, 245, 255, 245),
         );
-        let bot_safe: f32 = if vp_h > vp_w && vp_w < 920.0 {
-            34.0
-        } else {
-            0.0
-        };
-        let bs: f32 = 52.0;
-        let gap: f32 = 10.0;
-        let rx: f32 = vp_w - 14.0 - bs;
-        let by: f32 = vp_h - 24.0 - bot_safe - bs;
         let btns: [(Rect, &str, Color); 3] = [
             (
-                Rect::new(rx, by, bs, bs),
+                layout.get_btn_fire_rect(),
                 if snap.get_active_vehicle().is_some() {
                     TOUCH_LABEL_BRAKE
                 } else {
                     TOUCH_LABEL_FIRE
                 },
-                Color::rgba(235, 62, 118, 206),
+                Color::rgba(235, 62, 118, 214),
             ),
             (
-                Rect::new(rx - bs - gap, by, bs, bs),
+                layout.get_btn_car_rect(),
                 TOUCH_LABEL_CAR,
-                Color::rgba(46, 178, 128, 206),
+                Color::rgba(46, 178, 128, 214),
             ),
             (
-                Rect::new(rx, by - bs - gap, bs, bs),
+                layout.get_btn_jump_rect(),
                 if snap.get_active_vehicle().is_some() {
                     TOUCH_LABEL_FIRE
                 } else {
                     TOUCH_LABEL_JUMP
                 },
-                Color::rgba(52, 134, 212, 206),
+                Color::rgba(52, 134, 212, 214),
             ),
         ];
         for (rect, label, bg) in btns {
             ctx.fill_rect(rect, bg);
+            let lbl_x: f32 = Self::centered_text_x(rect.get_x(), rect.get_width(), label, 11.5);
             ctx.draw_text(
-                Point::new(rect.get_x() + 10.0, rect.get_y() + 18.0),
+                Point::new(lbl_x, rect.get_y() + (rect.get_height() - 12.0) * 0.5),
                 label.to_string(),
                 11.5,
                 Color::rgba(255, 255, 255, 250),
             );
         }
-        if snap.get_touch_move_active() {
-            let [ox, oy]: [f32; 2] = snap.get_touch_move_origin();
-            let [vx, vy]: [f32; 2] = snap.get_touch_move_vec();
-            let rad: f32 = 46.0;
-            ctx.fill_circle(Point::new(ox, oy), rad, Color::rgba(255, 255, 255, 40));
-            ctx.fill_circle(
-                Point::new(ox + vx * rad * 0.72, oy + vy * rad * 0.72),
-                20.0,
-                Color::rgba(255, 255, 255, 112),
+        let rad: f32 = layout.get_joystick_radius();
+        let [rest_x, rest_y]: [f32; 2] = layout.get_joystick_center();
+        if rad > 4.0 {
+            let (ox, oy, vx, vy, active): (f32, f32, f32, f32, bool) =
+                if snap.get_touch_move_active() {
+                    let [ax, ay]: [f32; 2] = snap.get_touch_move_origin();
+                    let [mvx, mvy]: [f32; 2] = snap.get_touch_move_vec();
+                    (ax, ay, mvx, mvy, true)
+                } else {
+                    (rest_x, rest_y, 0.0, 0.0, false)
+                };
+            let outer_col: Color = if active {
+                Color::rgba(72, 238, 255, 86)
+            } else {
+                Color::rgba(240, 246, 255, 42)
+            };
+            let inner_col: Color = if active {
+                Color::rgba(255, 255, 255, 168)
+            } else {
+                Color::rgba(240, 246, 255, 118)
+            };
+            ctx.fill_circle(Point::new(ox, oy), rad, Color::rgba(12, 18, 34, 136));
+            ctx.fill_circle(Point::new(ox, oy), rad - 3.0, outer_col);
+            ctx.fill_rect(
+                Rect::new(ox - 1.0, oy - rad + 8.0, 2.0, 6.0),
+                Color::rgba(240, 248, 255, 148),
             );
+            ctx.fill_rect(
+                Rect::new(ox - 1.0, oy + rad - 14.0, 2.0, 6.0),
+                Color::rgba(240, 248, 255, 148),
+            );
+            ctx.fill_rect(
+                Rect::new(ox - rad + 8.0, oy - 1.0, 6.0, 2.0),
+                Color::rgba(240, 248, 255, 148),
+            );
+            ctx.fill_rect(
+                Rect::new(ox + rad - 14.0, oy - 1.0, 6.0, 2.0),
+                Color::rgba(240, 248, 255, 148),
+            );
+            ctx.fill_circle(
+                Point::new(ox + vx * rad * 0.68, oy + vy * rad * 0.68),
+                rad * 0.42,
+                inner_col,
+            );
+            if !active {
+                let move_x: f32 = Self::centered_text_x(ox - rad, rad * 2.0, TOUCH_LABEL_MOVE, 9.0);
+                ctx.draw_text(
+                    Point::new(move_x, oy - 5.0),
+                    TOUCH_LABEL_MOVE.to_string(),
+                    9.0,
+                    Color::rgba(14, 18, 34, 224),
+                );
+            }
         }
     }
 
@@ -664,73 +1235,127 @@ impl GtaHudRenderer {
     /// - `f32` - Viewport width.
     /// - `f32` - Viewport height.
     fn draw_lobby(ctx: &mut GameRenderContext<'_>, snap: &HudSnapshot, vp_w: f32, vp_h: f32) {
-        let compact: bool = vp_w < 540.0;
-        let px: f32 = if compact { 12.0 } else { 44.0 };
-        let py: f32 = snap.get_safe_top() + if compact { 14.0 } else { 36.0 };
-        let pw: f32 = (vp_w - px * 2.0).clamp(260.0, 448.0);
-        let desired_ph: f32 = if snap.get_has_continue_save() {
-            482.0
-        } else {
-            428.0
-        };
-        let ph: f32 = desired_ph.min((vp_h - py - 58.0).max(380.0));
+        let touch: bool = snap.get_touch_active();
+        let layout: LobbyLayout = Self::lobby_layout(
+            vp_w,
+            vp_h,
+            snap.get_safe_top(),
+            snap.get_safe_bottom(),
+            snap.get_has_continue_save(),
+            touch,
+        );
+        let card: Rect = layout.get_card_rect();
+        let px: f32 = card.get_x();
+        let py: f32 = card.get_y();
+        let pw: f32 = card.get_width();
+        let ph: f32 = card.get_height();
         let prot: Protagonist = snap.get_profile().get_protagonist();
         let accent: Color = prot.accent_color();
         ctx.fill_rect(
             Rect::new(px - 2.0, py - 2.0, pw + 4.0, ph + 4.0),
             Color::rgba(255, 62, 184, 215),
         );
-        ctx.fill_rect(Rect::new(px, py, pw, ph), Color::rgba(10, 14, 28, 232));
+        ctx.fill_rect(card, Color::rgba(10, 14, 28, 232));
+        let [title_x, title_y]: [f32; 2] = layout.get_title_pos();
+        let title_max_w: f32 = (pw - (title_x - px) * 2.0).max(120.0);
+        let title_sz: f32 =
+            Self::fit_text_size(LOBBY_TITLE, title_max_w, layout.get_title_size(), 15.0);
         ctx.draw_text(
-            Point::new(px + 24.0, py + 20.0),
+            Point::new(title_x, title_y),
             LOBBY_TITLE.to_string(),
-            28.0,
+            title_sz,
             Color::rgba(255, 255, 255, 255),
         );
+        let [sub_x, sub_y]: [f32; 2] = layout.get_subtitle_pos();
+        let sub_sz: f32 =
+            Self::fit_text_size(LOBBY_SUBTITLE, title_max_w, layout.get_subtitle_size(), 7.5);
         ctx.draw_text(
-            Point::new(px + 24.0, py + 56.0),
+            Point::new(sub_x, sub_y),
             LOBBY_SUBTITLE.to_string(),
-            10.5,
+            sub_sz,
             Color::rgba(72, 238, 255, 240),
         );
-        let mut cur_y: f32 = py + 84.0;
-        if snap.get_has_continue_save() {
-            ctx.fill_rect(
-                Rect::new(px + 24.0, cur_y, pw - 48.0, 44.0),
-                Color::rgba(255, 206, 62, 245),
+        if let Some(cont_r) = layout.get_continue_rect() {
+            let cont_lbl: &str = if touch {
+                LOBBY_BTN_CONTINUE_MOBILE
+            } else {
+                LOBBY_BTN_CONTINUE
+            };
+            ctx.fill_rect(cont_r, Color::rgba(255, 206, 62, 245));
+            let cont_sz: f32 = Self::fit_text_size(
+                cont_lbl,
+                (cont_r.get_width() - 16.0).max(60.0),
+                if layout.get_compact_height() {
+                    12.5
+                } else {
+                    15.0
+                },
+                9.0,
             );
-            let cont_x: f32 = Self::centered_text_x(px + 24.0, pw - 48.0, LOBBY_BTN_CONTINUE, 15.0);
+            let cont_x: f32 =
+                Self::centered_text_x(cont_r.get_x(), cont_r.get_width(), cont_lbl, cont_sz);
             ctx.draw_text(
-                Point::new(cont_x, cur_y + 13.0),
-                LOBBY_BTN_CONTINUE.to_string(),
-                15.0,
+                Point::new(
+                    cont_x,
+                    cont_r.get_y() + (cont_r.get_height() - cont_sz) * 0.5 - 1.0,
+                ),
+                cont_lbl.to_string(),
+                cont_sz,
                 Color::rgba(12, 14, 22, 255),
             );
-            cur_y += 54.0;
         }
-        ctx.fill_rect(Rect::new(px + 24.0, cur_y, pw - 48.0, 46.0), accent);
-        let play_x: f32 = Self::centered_text_x(px + 24.0, pw - 48.0, LOBBY_BTN_PLAY, 15.0);
+        let play_r: Rect = layout.get_play_rect();
+        let play_lbl: &str = if touch {
+            LOBBY_BTN_PLAY_MOBILE
+        } else {
+            LOBBY_BTN_PLAY
+        };
+        ctx.fill_rect(play_r, accent);
+        let play_sz: f32 = Self::fit_text_size(
+            play_lbl,
+            (play_r.get_width() - 16.0).max(60.0),
+            if layout.get_compact_height() {
+                13.0
+            } else {
+                15.0
+            },
+            9.5,
+        );
+        let play_x: f32 =
+            Self::centered_text_x(play_r.get_x(), play_r.get_width(), play_lbl, play_sz);
         ctx.draw_text(
-            Point::new(play_x, cur_y + 14.0),
-            LOBBY_BTN_PLAY.to_string(),
-            15.0,
+            Point::new(
+                play_x,
+                play_r.get_y() + (play_r.get_height() - play_sz) * 0.5 - 1.0,
+            ),
+            play_lbl.to_string(),
+            play_sz,
             Color::rgba(10, 14, 24, 255),
         );
-        cur_y += 58.0;
-        ctx.fill_rect(
-            Rect::new(px + 24.0, cur_y, pw - 48.0, 78.0),
-            Color::rgba(20, 28, 48, 228),
-        );
+        let prot_r: Rect = layout.get_protagonist_rect();
+        let char_hint: &str = if touch {
+            LOBBY_HINT_CHAR_MOBILE
+        } else {
+            LOBBY_HINT_CHAR
+        };
+        ctx.fill_rect(prot_r, Color::rgba(20, 28, 48, 228));
+        let prot_h: f32 = prot_r.get_height();
+        let hint_sz: f32 =
+            Self::fit_text_size(char_hint, (prot_r.get_width() - 20.0).max(60.0), 9.5, 7.5);
         ctx.draw_text(
-            Point::new(px + 36.0, cur_y + 8.0),
-            LOBBY_HINT_CHAR.to_string(),
-            10.0,
+            Point::new(prot_r.get_x() + 10.0, prot_r.get_y() + prot_h * 0.09),
+            char_hint.to_string(),
+            hint_sz,
             Color::rgba(182, 198, 226, 230),
         );
         ctx.draw_text(
-            Point::new(px + 36.0, cur_y + 24.0),
+            Point::new(prot_r.get_x() + 10.0, prot_r.get_y() + prot_h * 0.30),
             prot.name().to_string(),
-            17.0,
+            if layout.get_compact_height() {
+                14.0
+            } else {
+                17.0
+            },
             accent,
         );
         let sk: PlayerSkills = snap.get_profile().get_skills();
@@ -741,75 +1366,121 @@ impl GtaHudRenderer {
             sk.get_shooting(),
             sk.get_flying()
         );
+        let ab_sz: f32 =
+            Self::fit_text_size(&ab_line, (prot_r.get_width() - 20.0).max(60.0), 10.0, 8.0);
         ctx.draw_text(
-            Point::new(px + 36.0, cur_y + 52.0),
+            Point::new(prot_r.get_x() + 10.0, prot_r.get_y() + prot_h * 0.66),
             ab_line,
-            10.5,
+            ab_sz,
             Color::rgba(232, 238, 250, 235),
         );
-        cur_y += 88.0;
-        ctx.fill_rect(
-            Rect::new(px + 24.0, cur_y, pw - 48.0, 56.0),
-            Color::rgba(20, 28, 48, 228),
-        );
+        let dist_r: Rect = layout.get_district_rect();
+        let dist_hint: &str = if touch {
+            LOBBY_HINT_DISTRICT_MOBILE
+        } else {
+            LOBBY_HINT_DISTRICT
+        };
+        ctx.fill_rect(dist_r, Color::rgba(20, 28, 48, 228));
+        let dh_sz: f32 =
+            Self::fit_text_size(dist_hint, (dist_r.get_width() - 16.0).max(50.0), 9.5, 7.5);
         ctx.draw_text(
-            Point::new(px + 36.0, cur_y + 8.0),
-            LOBBY_HINT_DISTRICT.to_string(),
-            10.0,
+            Point::new(dist_r.get_x() + 10.0, dist_r.get_y() + 6.0),
+            dist_hint.to_string(),
+            dh_sz,
             Color::rgba(182, 198, 226, 230),
         );
+        let dist_name: &str = snap.get_start_district().name();
+        let dn_sz: f32 = Self::fit_text_size(
+            dist_name,
+            (dist_r.get_width() - 16.0).max(50.0),
+            if layout.get_side_by_side_selectors() {
+                13.5
+            } else {
+                16.0
+            },
+            10.0,
+        );
         ctx.draw_text(
-            Point::new(px + 36.0, cur_y + 26.0),
-            snap.get_start_district().name().to_string(),
-            16.0,
+            Point::new(
+                dist_r.get_x() + 10.0,
+                dist_r.get_y() + dist_r.get_height() * 0.44,
+            ),
+            dist_name.to_string(),
+            dn_sz,
             Color::rgba(255, 214, 82, 255),
         );
-        cur_y += 66.0;
-        ctx.fill_rect(
-            Rect::new(px + 24.0, cur_y, pw - 48.0, 56.0),
-            Color::rgba(20, 28, 48, 228),
-        );
+        let wx_r: Rect = layout.get_weather_rect();
+        let wx_hint: &str = if touch {
+            LOBBY_HINT_WEATHER_MOBILE
+        } else {
+            LOBBY_HINT_WEATHER
+        };
+        ctx.fill_rect(wx_r, Color::rgba(20, 28, 48, 228));
+        let wh_sz: f32 =
+            Self::fit_text_size(wx_hint, (wx_r.get_width() - 16.0).max(50.0), 9.5, 7.5);
         ctx.draw_text(
-            Point::new(px + 36.0, cur_y + 8.0),
-            LOBBY_HINT_WEATHER.to_string(),
-            10.0,
+            Point::new(wx_r.get_x() + 10.0, wx_r.get_y() + 6.0),
+            wx_hint.to_string(),
+            wh_sz,
             Color::rgba(182, 198, 226, 230),
         );
+        let wx_name: &str = snap.get_weather().name();
+        let wn_sz: f32 = Self::fit_text_size(
+            wx_name,
+            (wx_r.get_width() - 16.0).max(50.0),
+            if layout.get_side_by_side_selectors() {
+                13.5
+            } else {
+                16.0
+            },
+            10.0,
+        );
         ctx.draw_text(
-            Point::new(px + 36.0, cur_y + 26.0),
-            snap.get_weather().name().to_string(),
-            16.0,
+            Point::new(wx_r.get_x() + 10.0, wx_r.get_y() + wx_r.get_height() * 0.44),
+            wx_name.to_string(),
+            wn_sz,
             Color::rgba(82, 236, 255, 255),
         );
-        cur_y += 68.0;
-        let sub_w: f32 = (pw - 64.0) / 3.0;
-        let sub_btns: [&str; 3] = [LOBBY_BTN_SLOTS, LOBBY_BTN_SETTINGS, LOBBY_BTN_CONTROLS];
+        let sub_btns: [&str; 3] = if touch {
+            [
+                LOBBY_BTN_SLOTS_MOBILE,
+                LOBBY_BTN_SETTINGS_MOBILE,
+                LOBBY_BTN_CONTROLS_MOBILE,
+            ]
+        } else {
+            [LOBBY_BTN_SLOTS, LOBBY_BTN_SETTINGS, LOBBY_BTN_CONTROLS]
+        };
+        let sub_rects: [Rect; 3] = layout.get_sub_rects();
         for (i, label) in sub_btns.iter().enumerate() {
-            let bx: f32 = px + 24.0 + i as f32 * (sub_w + 8.0);
-            ctx.fill_rect(
-                Rect::new(bx, cur_y, sub_w, 36.0),
-                Color::rgba(32, 44, 74, 235),
-            );
-            let lbl_x: f32 = Self::centered_text_x(bx, sub_w, label, 10.5);
+            let sr: Rect = sub_rects[i];
+            ctx.fill_rect(sr, Color::rgba(32, 44, 74, 235));
+            let s_sz: f32 =
+                Self::fit_text_size(label, (sr.get_width() - 10.0).max(40.0), 10.5, 8.0);
+            let lbl_x: f32 = Self::centered_text_x(sr.get_x(), sr.get_width(), label, s_sz);
             ctx.draw_text(
-                Point::new(lbl_x, cur_y + 11.0),
+                Point::new(lbl_x, sr.get_y() + (sr.get_height() - s_sz) * 0.5 - 1.0),
                 (*label).to_string(),
-                10.5,
+                s_sz,
                 Color::rgba(238, 244, 255, 248),
             );
         }
-        let foot_sz: f32 = 11.5;
-        let foot_w: f32 =
-            (Self::measure_text_width(LOBBY_FOOTER, foot_sz) + 32.0).clamp(320.0, vp_w - 48.0);
-        let foot_x: f32 = (vp_w - foot_w) * 0.5;
-        ctx.fill_rect(
-            Rect::new(foot_x, vp_h - 44.0, foot_w, 28.0),
-            Color::rgba(10, 14, 28, 224),
-        );
-        let foot_tx: f32 = Self::centered_text_x(foot_x, foot_w, LOBBY_FOOTER, foot_sz);
+        let foot_text: &str = if touch {
+            LOBBY_FOOTER_MOBILE
+        } else {
+            LOBBY_FOOTER
+        };
+        let foot_r: Rect = layout.get_footer_rect();
+        ctx.fill_rect(foot_r, Color::rgba(10, 14, 28, 224));
+        let foot_sz: f32 =
+            Self::fit_text_size(foot_text, (foot_r.get_width() - 16.0).max(60.0), 11.5, 8.0);
+        let foot_tx: f32 =
+            Self::centered_text_x(foot_r.get_x(), foot_r.get_width(), foot_text, foot_sz);
         ctx.draw_text(
-            Point::new(foot_tx, vp_h - 37.0),
-            LOBBY_FOOTER.to_string(),
+            Point::new(
+                foot_tx,
+                foot_r.get_y() + (foot_r.get_height() - foot_sz) * 0.5 - 1.0,
+            ),
+            foot_text.to_string(),
             foot_sz,
             Color::rgba(232, 240, 252, 244),
         );
@@ -825,19 +1496,18 @@ impl GtaHudRenderer {
     /// - `f32` - Viewport height.
     fn draw_pause_menu(ctx: &mut GameRenderContext<'_>, snap: &HudSnapshot, vp_w: f32, vp_h: f32) {
         ctx.fill_rect(Rect::new(0.0, 0.0, vp_w, vp_h), Color::rgba(6, 10, 20, 156));
-        let mw: f32 = (vp_w - 24.0).clamp(240.0, 440.0);
-        let mh: f32 = 434.0;
-        let mx: f32 = (vp_w - mw) * 0.5;
-        let my: f32 = (vp_h - mh) * 0.5;
+        let (mx, my, mw, mh, rows_y, row_pitch): (f32, f32, f32, f32, f32, f32) =
+            Self::pause_modal_metrics(vp_w, vp_h);
         ctx.fill_rect(
             Rect::new(mx - 2.0, my - 2.0, mw + 4.0, mh + 4.0),
             Color::rgba(62, 235, 255, 230),
         );
         ctx.fill_rect(Rect::new(mx, my, mw, mh), Color::rgba(12, 18, 34, 244));
+        let title_sz: f32 = Self::fit_text_size(PAUSE_TITLE, (mw - 40.0).max(80.0), 18.0, 12.0);
         ctx.draw_text(
-            Point::new(mx + 24.0, my + 20.0),
+            Point::new(mx + 20.0, my + 14.0),
             PAUSE_TITLE.to_string(),
-            19.0,
+            title_sz,
             Color::rgba(255, 255, 255, 255),
         );
         let rows: [(&str, Color); 7] = [
@@ -849,18 +1519,20 @@ impl GtaHudRenderer {
             (PAUSE_BTN_ACHIEVEMENTS, Color::rgba(34, 52, 86, 238)),
             (PAUSE_BTN_LOBBY, Color::rgba(165, 38, 62, 238)),
         ];
+        let btn_h: f32 = (row_pitch - 6.0).clamp(20.0, 38.0);
         for (i, (label, bg)) in rows.iter().enumerate() {
-            let ry: f32 = my + 62.0 + i as f32 * 48.0;
-            ctx.fill_rect(Rect::new(mx + 24.0, ry, mw - 48.0, 38.0), *bg);
+            let ry: f32 = rows_y + i as f32 * row_pitch;
+            ctx.fill_rect(Rect::new(mx + 20.0, ry, mw - 40.0, btn_h), *bg);
             let txt_col: Color = if i == 0 {
                 Color::rgba(10, 16, 22, 255)
             } else {
                 Color::rgba(242, 248, 255, 255)
             };
+            let r_sz: f32 = Self::fit_text_size(label, (mw - 60.0).max(80.0), 13.0, 9.5);
             ctx.draw_text(
-                Point::new(mx + 38.0, ry + 11.0),
+                Point::new(mx + 32.0, ry + (btn_h - r_sz) * 0.5 - 1.0),
                 (*label).to_string(),
-                13.5,
+                r_sz,
                 txt_col,
             );
         }
@@ -871,10 +1543,11 @@ impl GtaHudRenderer {
             snap.get_weather().name(),
             AchievementId::count_unlocked(snap.get_achievements_mask())
         );
+        let info_sz: f32 = Self::fit_text_size(&info, (mw - 40.0).max(80.0), 11.0, 8.0);
         ctx.draw_text(
-            Point::new(mx + 24.0, my + mh - 24.0),
+            Point::new(mx + 20.0, my + mh - 20.0),
             info,
-            11.0,
+            info_sz,
             Color::rgba(196, 212, 236, 230),
         );
     }
@@ -1007,19 +1680,18 @@ impl GtaHudRenderer {
         vp_h: f32,
     ) {
         ctx.fill_rect(Rect::new(0.0, 0.0, vp_w, vp_h), Color::rgba(6, 10, 20, 172));
-        let mw: f32 = (vp_w - 32.0).clamp(320.0, 540.0);
-        let mh: f32 = 436.0;
-        let mx: f32 = (vp_w - mw) * 0.5;
-        let my: f32 = (vp_h - mh) * 0.5;
+        let (mx, my, mw, mh, rows_y, row_pitch): (f32, f32, f32, f32, f32, f32) =
+            Self::settings_modal_metrics(vp_w, vp_h);
         ctx.fill_rect(
             Rect::new(mx - 2.0, my - 2.0, mw + 4.0, mh + 4.0),
             Color::rgba(72, 238, 255, 235),
         );
         ctx.fill_rect(Rect::new(mx, my, mw, mh), Color::rgba(12, 16, 32, 246));
+        let title_sz: f32 = Self::fit_text_size(SETTINGS_TITLE, (mw - 40.0).max(80.0), 17.0, 11.0);
         ctx.draw_text(
-            Point::new(mx + 22.0, my + 18.0),
+            Point::new(mx + 20.0, my + 14.0),
             SETTINGS_TITLE.to_string(),
-            17.0,
+            title_sz,
             Color::rgba(72, 238, 255, 255),
         );
         let st: GameSettings = snap.get_settings();
@@ -1068,35 +1740,38 @@ impl GtaHudRenderer {
                 },
             ),
         ];
+        let row_h: f32 = (row_pitch - 4.0).clamp(16.0, 28.0);
+        let row_font: f32 = if row_h < 22.0 { 10.5 } else { 12.5 };
         for (i, (name, val)) in rows.iter().enumerate() {
-            let ry: f32 = my + 56.0 + i as f32 * 33.0;
+            let ry: f32 = rows_y + i as f32 * row_pitch;
             let sel: bool = i == snap.get_settings_cursor();
             let bg: Color = if sel {
                 Color::rgba(40, 74, 122, 240)
             } else {
                 Color::rgba(20, 26, 44, 220)
             };
-            ctx.fill_rect(Rect::new(mx + 22.0, ry, mw - 44.0, 28.0), bg);
+            ctx.fill_rect(Rect::new(mx + 20.0, ry, mw - 40.0, row_h), bg);
             ctx.draw_text(
-                Point::new(mx + 34.0, ry + 7.0),
+                Point::new(mx + 30.0, ry + (row_h - row_font) * 0.5 - 1.0),
                 (*name).to_string(),
-                13.0,
+                row_font,
                 Color::rgba(240, 246, 255, 255),
             );
             let val_txt: String = format!("< {} >", val);
-            let val_w: f32 = Self::measure_text_width(&val_txt, 13.0);
+            let val_w: f32 = Self::measure_text_width(&val_txt, row_font);
             ctx.draw_text(
-                Point::new(mx + mw - 34.0 - val_w, ry + 7.0),
+                Point::new(mx + mw - 30.0 - val_w, ry + (row_h - row_font) * 0.5 - 1.0),
                 val_txt,
-                13.0,
+                row_font,
                 Color::rgba(255, 214, 82, 255),
             );
         }
-        let foot_x: f32 = Self::centered_text_x(mx, mw, SETTINGS_FOOTER, 11.0);
+        let foot_sz: f32 = Self::fit_text_size(SETTINGS_FOOTER, (mw - 28.0).max(80.0), 11.0, 8.0);
+        let foot_x: f32 = Self::centered_text_x(mx, mw, SETTINGS_FOOTER, foot_sz);
         ctx.draw_text(
-            Point::new(foot_x, my + mh - 28.0),
+            Point::new(foot_x, my + mh - 22.0),
             SETTINGS_FOOTER.to_string(),
-            11.0,
+            foot_sz,
             Color::rgba(198, 214, 238, 232),
         );
     }
@@ -1116,40 +1791,40 @@ impl GtaHudRenderer {
         vp_h: f32,
     ) {
         ctx.fill_rect(Rect::new(0.0, 0.0, vp_w, vp_h), Color::rgba(6, 10, 20, 172));
-        let mw: f32 = (vp_w - 32.0).clamp(320.0, 560.0);
-        let mh: f32 = 380.0;
-        let mx: f32 = (vp_w - mw) * 0.5;
-        let my: f32 = (vp_h - mh) * 0.5;
+        let (mx, my, mw, mh, rows_y, row_pitch): (f32, f32, f32, f32, f32, f32) =
+            Self::save_slots_modal_metrics(vp_w, vp_h);
         ctx.fill_rect(
             Rect::new(mx - 2.0, my - 2.0, mw + 4.0, mh + 4.0),
             Color::rgba(255, 206, 62, 235),
         );
         ctx.fill_rect(Rect::new(mx, my, mw, mh), Color::rgba(12, 16, 32, 246));
+        let title_sz: f32 = Self::fit_text_size(SAVES_TITLE, (mw - 40.0).max(80.0), 17.5, 11.5);
         ctx.draw_text(
-            Point::new(mx + 22.0, my + 18.0),
+            Point::new(mx + 20.0, my + 14.0),
             SAVES_TITLE.to_string(),
-            18.0,
+            title_sz,
             Color::rgba(255, 214, 82, 255),
         );
         let summaries: [SaveSlotSummary; SAVE_SLOT_COUNT] = snap.get_save_summaries();
+        let row_h: f32 = (row_pitch - 8.0).clamp(34.0, 58.0);
         for (i, summary) in summaries.iter().enumerate() {
-            let ry: f32 = my + 60.0 + i as f32 * 68.0;
+            let ry: f32 = rows_y + i as f32 * row_pitch;
             let sel: bool = i == snap.get_save_cursor();
             let bg: Color = if sel {
                 Color::rgba(46, 76, 124, 242)
             } else {
                 Color::rgba(20, 26, 46, 224)
             };
-            ctx.fill_rect(Rect::new(mx + 22.0, ry, mw - 44.0, 58.0), bg);
+            ctx.fill_rect(Rect::new(mx + 20.0, ry, mw - 40.0, row_h), bg);
             let header: String = if i == 0 {
                 SAVES_SLOT_AUTO.to_string()
             } else {
                 format!("SLOT {}", i)
             };
             ctx.draw_text(
-                Point::new(mx + 34.0, ry + 8.0),
+                Point::new(mx + 30.0, ry + 6.0),
                 header,
-                13.0,
+                12.0,
                 Color::rgba(72, 238, 255, 255),
             );
             let detail: String = if summary.get_occupied() {
@@ -1166,17 +1841,19 @@ impl GtaHudRenderer {
             } else {
                 SAVES_SLOT_EMPTY.to_string()
             };
+            let det_sz: f32 = Self::fit_text_size(&detail, (mw - 60.0).max(80.0), 11.0, 8.5);
             ctx.draw_text(
-                Point::new(mx + 34.0, ry + 30.0),
+                Point::new(mx + 30.0, ry + row_h * 0.50),
                 detail,
-                11.5,
+                det_sz,
                 Color::rgba(236, 242, 255, 240),
             );
         }
+        let foot_sz: f32 = Self::fit_text_size(SAVES_FOOTER, (mw - 36.0).max(80.0), 10.5, 8.0);
         ctx.draw_text(
-            Point::new(mx + 22.0, my + mh - 28.0),
+            Point::new(mx + 20.0, my + mh - 22.0),
             SAVES_FOOTER.to_string(),
-            10.5,
+            foot_sz,
             Color::rgba(198, 214, 238, 235),
         );
     }
@@ -1196,8 +1873,8 @@ impl GtaHudRenderer {
         vp_h: f32,
     ) {
         ctx.fill_rect(Rect::new(0.0, 0.0, vp_w, vp_h), Color::rgba(6, 10, 20, 172));
-        let mw: f32 = (vp_w - 32.0).clamp(360.0, 680.0);
-        let mh: f32 = 448.0;
+        let mw: f32 = Self::fit_panel_width(vp_w, 24.0, 240.0, 680.0);
+        let mh: f32 = Self::safe_clamp_f32(vp_h - 24.0, 240.0, 448.0);
         let mx: f32 = (vp_w - mw) * 0.5;
         let my: f32 = (vp_h - mh) * 0.5;
         ctx.fill_rect(
@@ -1211,29 +1888,34 @@ impl GtaHudRenderer {
             ACH_MODAL_TITLE,
             AchievementId::count_unlocked(mask)
         );
+        let hdr_sz: f32 = Self::fit_text_size(&header, (mw - 40.0).max(80.0), 17.0, 11.0);
         ctx.draw_text(
-            Point::new(mx + 22.0, my + 18.0),
+            Point::new(mx + 20.0, my + 14.0),
             header,
-            17.0,
+            hdr_sz,
             Color::rgba(255, 214, 82, 255),
         );
-        let col_w: f32 = (mw - 56.0) * 0.5;
+        let col_w: f32 = (mw - 52.0) * 0.5;
+        let row_pitch: f32 = ((mh - 74.0) / 6.0).clamp(28.0, 58.0);
+        let card_h: f32 = (row_pitch - 6.0).clamp(22.0, 50.0);
         for (i, ach) in ALL_ACHIEVEMENTS.iter().enumerate() {
             let col: usize = i % 2;
             let row: usize = i / 2;
-            let cx: f32 = mx + 22.0 + col as f32 * (col_w + 12.0);
-            let cy: f32 = my + 56.0 + row as f32 * 58.0;
+            let cx: f32 = mx + 20.0 + col as f32 * (col_w + 12.0);
+            let cy: f32 = my + 46.0 + row as f32 * row_pitch;
             let unlocked: bool = AchievementId::is_unlocked(mask, *ach);
             let bg: Color = if unlocked {
                 Color::rgba(36, 56, 46, 232)
             } else {
                 Color::rgba(20, 24, 40, 224)
             };
-            ctx.fill_rect(Rect::new(cx, cy, col_w, 50.0), bg);
+            ctx.fill_rect(Rect::new(cx, cy, col_w, card_h), bg);
+            let ach_title_sz: f32 =
+                Self::fit_text_size(ach.title(), (col_w - 66.0).max(40.0), 11.5, 8.5);
             ctx.draw_text(
-                Point::new(cx + 10.0, cy + 7.0),
+                Point::new(cx + 8.0, cy + 4.0),
                 ach.title().to_string(),
-                12.0,
+                ach_title_sz,
                 if unlocked {
                     Color::rgba(255, 224, 86, 255)
                 } else {
@@ -1241,30 +1923,34 @@ impl GtaHudRenderer {
                 },
             );
             ctx.draw_text(
-                Point::new(cx + col_w - 72.0, cy + 7.0),
+                Point::new(cx + col_w - 60.0, cy + 5.0),
                 if unlocked {
                     ACH_STATUS_UNLOCKED.to_string()
                 } else {
                     ACH_STATUS_LOCKED.to_string()
                 },
-                9.5,
+                8.5,
                 if unlocked {
                     Color::rgba(72, 245, 148, 255)
                 } else {
                     Color::rgba(128, 138, 158, 200)
                 },
             );
-            ctx.draw_text(
-                Point::new(cx + 10.0, cy + 27.0),
-                ach.description().to_string(),
-                9.5,
-                Color::rgba(214, 224, 242, 220),
-            );
+            if card_h >= 34.0 {
+                let desc_sz: f32 =
+                    Self::fit_text_size(ach.description(), (col_w - 16.0).max(40.0), 9.0, 7.5);
+                ctx.draw_text(
+                    Point::new(cx + 8.0, cy + card_h * 0.52),
+                    ach.description().to_string(),
+                    desc_sz,
+                    Color::rgba(214, 224, 242, 220),
+                );
+            }
         }
         ctx.draw_text(
-            Point::new(mx + 22.0, my + mh - 24.0),
+            Point::new(mx + 20.0, my + mh - 20.0),
             ACH_MODAL_FOOTER.to_string(),
-            11.0,
+            10.5,
             Color::rgba(196, 212, 238, 232),
         );
     }
@@ -1286,7 +1972,7 @@ impl GtaHudRenderer {
         ctx.fill_rect(Rect::new(0.0, 0.0, vp_w, vp_h), Color::rgba(6, 10, 20, 128));
         let cx: f32 = vp_w * 0.5;
         let cy: f32 = vp_h * 0.5;
-        let ring_r: f32 = (vp_w.min(vp_h) * 0.31).clamp(112.0, 196.0);
+        let ring_r: f32 = Self::safe_clamp_f32(vp_w.min(vp_h) * 0.29, 78.0, 196.0);
         ctx.fill_circle(
             Point::new(cx, cy),
             ring_r + 48.0,
@@ -1378,9 +2064,9 @@ impl GtaHudRenderer {
         ctx.fill_rect(Rect::new(vp_w - pad - len, pad, len, 2.0), corner);
         ctx.fill_rect(Rect::new(vp_w - pad - 2.0, pad, 2.0, len), corner);
         let photo: PhotoModeState = snap.get_photo();
-        let bw: f32 = (vp_w - 48.0).clamp(320.0, 920.0);
+        let bw: f32 = Self::fit_panel_width(vp_w, 24.0, 200.0, 920.0);
         let bx: f32 = (vp_w - bw) * 0.5;
-        let by: f32 = vp_h - 76.0;
+        let by: f32 = vp_h - 76.0 - snap.get_safe_bottom();
         ctx.fill_rect(Rect::new(bx, by, bw, 58.0), Color::rgba(10, 14, 26, 218));
         let total_mins: u32 = ((snap.get_time_of_day() * 1440.0) as u32) % 1440;
         let header: String = format!(
@@ -1451,23 +2137,19 @@ impl GtaHudRenderer {
     /// - `&VehicleSystem` - Vehicles for radar blips.
     /// - `&NpcSystem` - Living bounty and raider targets.
     /// - `&HudSnapshot` - Current HUD state.
+    /// - `GameplayHudLayout` - Precomputed non-overlapping HUD layout rectangles.
     fn draw_minimap(
         ctx: &mut GameRenderContext<'_>,
         city: &CityWorld,
         vehicles: &VehicleSystem,
         npcs: &NpcSystem,
         snap: &HudSnapshot,
+        layout: GameplayHudLayout,
     ) {
-        let compact: bool = snap.get_vp_w() < 540.0;
-        let pad: f32 = if compact { 12.0 } else { 18.0 };
-        let bot_safe: f32 = if snap.get_vp_h() > snap.get_vp_w() && snap.get_vp_w() < 920.0 {
-            34.0
-        } else {
-            0.0
-        };
-        let map_x: f32 = pad;
-        let map_y: f32 = snap.get_vp_h() - MINIMAP_SIZE - 62.0 - bot_safe;
-        let sz: f32 = MINIMAP_SIZE;
+        let map_r: Rect = layout.get_minimap_rect();
+        let map_x: f32 = map_r.get_x();
+        let map_y: f32 = map_r.get_y();
+        let sz: f32 = map_r.get_width();
         ctx.fill_rect(
             Rect::new(map_x - 3.0, map_y - 3.0, sz + 6.0, sz + 6.0),
             Color::rgba(242, 56, 174, 218),
@@ -1652,10 +2334,12 @@ impl GtaHudRenderer {
             10.0,
             Color::rgba(255, 214, 82, 255),
         );
-        let bar_h: f32 = 15.0;
-        let bar_y1: f32 = map_y + sz + 7.0;
-        let bar_y2: f32 = bar_y1 + 19.0;
+        let vitals_r: Rect = layout.get_vitals_rect();
+        let bar_h: f32 = ((vitals_r.get_height() - 4.0) * 0.5).clamp(11.0, 15.0);
+        let bar_y1: f32 = vitals_r.get_y();
+        let bar_y2: f32 = bar_y1 + bar_h + 4.0;
         let half_w: f32 = (sz - 6.0) * 0.5;
+        let bar_font: f32 = if sz < 130.0 { 8.5 } else { 10.0 };
         let hp_frac: f32 = (snap.get_health() / 100.0).clamp(0.0, 1.0);
         let ar_frac: f32 = (snap.get_armor() / 100.0).clamp(0.0, 1.0);
         let stm_frac: f32 = (snap.get_profile().get_stamina() / MAX_STAMINA).clamp(0.0, 1.0);
@@ -1672,9 +2356,9 @@ impl GtaHudRenderer {
             Color::rgba(46, 220, 112, 248),
         );
         ctx.draw_text(
-            Point::new(map_x + 5.0, bar_y1 + 2.0),
+            Point::new(map_x + 4.0, bar_y1 + 2.0),
             HUD_LABEL_HP.to_string(),
-            10.0,
+            bar_font,
             if hp_frac >= 0.45 { dark_ink } else { light_ink },
         );
         let ar_x: f32 = map_x + half_w + 6.0;
@@ -1687,9 +2371,9 @@ impl GtaHudRenderer {
             Color::rgba(56, 174, 255, 248),
         );
         ctx.draw_text(
-            Point::new(ar_x + 5.0, bar_y1 + 2.0),
+            Point::new(ar_x + 4.0, bar_y1 + 2.0),
             HUD_LABEL_ARMOR.to_string(),
-            10.0,
+            bar_font,
             if ar_frac >= 0.45 { dark_ink } else { light_ink },
         );
         ctx.fill_rect(
@@ -1701,9 +2385,9 @@ impl GtaHudRenderer {
             Color::rgba(245, 210, 56, 248),
         );
         ctx.draw_text(
-            Point::new(map_x + 5.0, bar_y2 + 2.0),
+            Point::new(map_x + 4.0, bar_y2 + 2.0),
             HUD_LABEL_STAMINA.to_string(),
-            10.0,
+            bar_font,
             if stm_frac >= 0.45 {
                 dark_ink
             } else {
@@ -1718,10 +2402,15 @@ impl GtaHudRenderer {
             Rect::new(ar_x, bar_y2, half_w * sp_frac, bar_h),
             snap.get_profile().get_protagonist().accent_color(),
         );
+        let spec_lbl: &str = if snap.get_touch_active() {
+            HUD_LABEL_SPECIAL_MOBILE
+        } else {
+            HUD_LABEL_SPECIAL
+        };
         ctx.draw_text(
-            Point::new(ar_x + 5.0, bar_y2 + 1.0),
-            HUD_LABEL_SPECIAL.to_string(),
-            9.5,
+            Point::new(ar_x + 4.0, bar_y2 + 1.0),
+            spec_lbl.to_string(),
+            bar_font,
             if sp_frac >= 0.45 { dark_ink } else { light_ink },
         );
     }
@@ -1733,22 +2422,27 @@ impl GtaHudRenderer {
     /// - `&mut GameRenderContext<'_>` - Active render context.
     /// - `&CombatSystem` - Active weapon slot.
     /// - `&HudSnapshot` - Current HUD state.
+    /// - `GameplayHudLayout` - Precomputed non-overlapping HUD layout rectangles.
     fn draw_top_right_panel(
         ctx: &mut GameRenderContext<'_>,
         combat: &CombatSystem,
         snap: &HudSnapshot,
+        layout: GameplayHudLayout,
     ) {
-        let vp_w: f32 = snap.get_vp_w();
-        let pw: f32 = (vp_w - 24.0).clamp(210.0, 286.0);
-        let px: f32 = vp_w - pw - if vp_w < 540.0 { 12.0 } else { 18.0 };
-        let py: f32 = snap.get_safe_top() + 16.0;
-        ctx.fill_rect(Rect::new(px, py, pw, 184.0), Color::rgba(14, 18, 34, 224));
+        let rect: Rect = layout.get_status_rect();
+        let px: f32 = rect.get_x();
+        let py: f32 = rect.get_y();
+        let pw: f32 = rect.get_width();
+        let compact: bool = layout.get_compact_status();
+        ctx.fill_rect(rect, Color::rgba(14, 18, 34, 224));
         let w_state: WantedState = snap.get_wanted();
         let stars: u8 = w_state.get_stars();
         let flash: bool = (snap.get_anim_time() * 6.0).sin() >= 0.0;
+        let star_step: f32 = if compact { 21.0 } else { 24.0 };
+        let star_y: f32 = py + if compact { 15.0 } else { 19.0 };
         for i in 0..5_u8 {
-            let cx: f32 = px + 22.0 + i as f32 * 24.0;
-            let cy: f32 = py + 19.0;
+            let cx: f32 = px + 18.0 + i as f32 * star_step;
+            let cy: f32 = star_y;
             let col: Color = if i < stars {
                 if !w_state.get_los_visible() {
                     if flash {
@@ -1766,18 +2460,20 @@ impl GtaHudRenderer {
             };
             Self::draw_star_icon(ctx, cx, cy, col);
         }
+        let pad_x: f32 = if compact { 10.0 } else { 14.0 };
+        let max_txt_w: f32 = (pw - pad_x * 2.0).max(80.0);
         let prot: Protagonist = snap.get_profile().get_protagonist();
         ctx.draw_text(
-            Point::new(px + 14.0, py + 34.0),
+            Point::new(px + pad_x, py + if compact { 28.0 } else { 34.0 }),
             prot.name().to_string(),
-            12.0,
+            if compact { 11.0 } else { 12.0 },
             prot.accent_color(),
         );
         let cash_str: String = format!("${:06}", snap.get_cash());
         ctx.draw_text(
-            Point::new(px + 14.0, py + 50.0),
+            Point::new(px + pad_x, py + if compact { 42.0 } else { 50.0 }),
             cash_str,
-            20.0,
+            if compact { 17.5 } else { 20.0 },
             Color::rgba(72, 240, 122, 255),
         );
         let wep: WeaponSlot = combat.active_weapon();
@@ -1803,20 +2499,24 @@ impl GtaHudRenderer {
                 wep.get_reserve_ammo()
             )
         };
+        let wep_sz: f32 =
+            Self::fit_text_size(&wep_str, max_txt_w, if compact { 11.5 } else { 13.0 }, 9.0);
         ctx.draw_text(
-            Point::new(px + 14.0, py + 78.0),
+            Point::new(px + pad_x, py + if compact { 66.0 } else { 78.0 }),
             wep_str,
-            13.0,
+            wep_sz,
             Color::rgba(242, 246, 255, 245),
         );
         let total_mins: u32 = ((snap.get_time_of_day() * 1440.0) as u32) % 1440;
         let hh: u32 = total_mins / 60;
         let mm: u32 = total_mins % 60;
         let loc_str: String = format!("{:02}:{:02} | {}", hh, mm, snap.get_district_name());
+        let loc_sz: f32 =
+            Self::fit_text_size(&loc_str, max_txt_w, if compact { 10.5 } else { 12.0 }, 8.5);
         ctx.draw_text(
-            Point::new(px + 14.0, py + 100.0),
+            Point::new(px + pad_x, py + if compact { 84.0 } else { 100.0 }),
             loc_str,
-            12.0,
+            loc_sz,
             Color::rgba(72, 235, 255, 242),
         );
         let rep: i32 = snap.get_profile().get_reputation();
@@ -1828,7 +2528,14 @@ impl GtaHudRenderer {
             Color::rgba(218, 224, 242, 240)
         };
         let rep_str: String = format!("{} ({:+})", snap.get_profile().reputation_title(), rep);
-        ctx.draw_text(Point::new(px + 14.0, py + 120.0), rep_str, 11.0, rep_col);
+        let rep_sz: f32 =
+            Self::fit_text_size(&rep_str, max_txt_w, if compact { 10.0 } else { 11.0 }, 8.5);
+        ctx.draw_text(
+            Point::new(px + pad_x, py + if compact { 101.0 } else { 120.0 }),
+            rep_str,
+            rep_sz,
+            rep_col,
+        );
         let combo_mult: u32 = snap.get_profile().combo_multiplier();
         let wx_str: String = if combo_mult > 1 {
             format!(
@@ -1848,12 +2555,21 @@ impl GtaHudRenderer {
         } else {
             Color::rgba(208, 218, 238, 230)
         };
-        ctx.draw_text(Point::new(px + 14.0, py + 140.0), wx_str, 11.0, wx_col);
-        let radio_str: String = format!("{} {}", RADIO_LABEL_PREFIX, snap.get_radio_station_name());
+        let wx_sz: f32 =
+            Self::fit_text_size(&wx_str, max_txt_w, if compact { 9.5 } else { 11.0 }, 8.0);
         ctx.draw_text(
-            Point::new(px + 14.0, py + 160.0),
+            Point::new(px + pad_x, py + if compact { 117.0 } else { 140.0 }),
+            wx_str,
+            wx_sz,
+            wx_col,
+        );
+        let radio_str: String = format!("{} {}", RADIO_LABEL_PREFIX, snap.get_radio_station_name());
+        let rad_sz: f32 =
+            Self::fit_text_size(&radio_str, max_txt_w, if compact { 9.5 } else { 10.5 }, 8.0);
+        ctx.draw_text(
+            Point::new(px + pad_x, py + if compact { 133.0 } else { 160.0 }),
             radio_str,
-            10.5,
+            rad_sz,
             Color::rgba(255, 116, 206, 235),
         );
     }
@@ -1864,18 +2580,22 @@ impl GtaHudRenderer {
     ///
     /// - `&mut GameRenderContext<'_>` - Active render context.
     /// - `&Vehicle` - Currently occupied vehicle.
-    /// - `f32` - Viewport width.
-    /// - `f32` - Viewport height.
-    fn draw_speedometer(ctx: &mut GameRenderContext<'_>, v: &Vehicle, vp_w: f32, vp_h: f32) {
-        let pw: f32 = 242.0;
-        let ph: f32 = 104.0;
-        let px: f32 = vp_w - pw - 18.0;
-        let py: f32 = vp_h - ph - 22.0;
-        ctx.fill_rect(Rect::new(px, py, pw, ph), Color::rgba(14, 18, 34, 226));
+    /// - `GameplayHudLayout` - Precomputed non-overlapping HUD layout rectangles.
+    fn draw_speedometer(ctx: &mut GameRenderContext<'_>, v: &Vehicle, layout: GameplayHudLayout) {
+        let rect: Rect = layout.get_speedo_rect();
+        let px: f32 = rect.get_x();
+        let py: f32 = rect.get_y();
+        let pw: f32 = rect.get_width();
+        let ph: f32 = rect.get_height();
+        let compact: bool = pw < 200.0;
+        ctx.fill_rect(rect, Color::rgba(14, 18, 34, 226));
+        let pad_x: f32 = if compact { 8.0 } else { 12.0 };
+        let name_sz: f32 =
+            Self::fit_text_size(v.get_kind().name(), (pw - 56.0).max(50.0), 12.0, 9.0);
         ctx.draw_text(
-            Point::new(px + 12.0, py + 8.0),
+            Point::new(px + pad_x, py + 6.0),
             v.get_kind().name().to_string(),
-            12.0,
+            name_sz,
             Color::rgba(255, 92, 198, 255),
         );
         let spd_str: String = format!(
@@ -1884,70 +2604,75 @@ impl GtaHudRenderer {
             HUD_UNIT_KMH,
             v.gear_label()
         );
+        let spd_sz: f32 = Self::fit_text_size(
+            &spd_str,
+            (pw - pad_x * 2.0).max(60.0),
+            if compact { 16.5 } else { 22.0 },
+            11.0,
+        );
         ctx.draw_text(
-            Point::new(px + 12.0, py + 28.0),
+            Point::new(px + pad_x, py + if compact { 22.0 } else { 28.0 }),
             spd_str,
-            22.0,
+            spd_sz,
             Color::rgba(250, 250, 255, 255),
         );
         if v.get_on_fire() {
+            let badge_w: f32 = Self::measure_text_width(HUD_BADGE_FIRE, 10.0);
             ctx.draw_text(
-                Point::new(px + pw - 96.0, py + 8.0),
+                Point::new(px + pw - pad_x - badge_w, py + 6.0),
                 HUD_BADGE_FIRE.to_string(),
-                11.0,
+                10.0,
                 Color::rgba(255, 76, 42, 255),
             );
         } else if v.get_drifting() {
+            let badge_w: f32 = Self::measure_text_width(HUD_BADGE_DRIFT, 10.0);
             ctx.draw_text(
-                Point::new(px + pw - 56.0, py + 8.0),
+                Point::new(px + pw - pad_x - badge_w, py + 6.0),
                 HUD_BADGE_DRIFT.to_string(),
-                11.0,
+                10.0,
                 Color::rgba(255, 214, 62, 255),
             );
         }
+        let nitro_y: f32 = py + ph - 32.0;
+        let hp_y: f32 = py + ph - 16.0;
+        let bar_w: f32 = (pw - pad_x * 2.0).max(40.0);
         let nitro_frac: f32 = (v.get_nitro() / MAX_NITRO).clamp(0.0, 1.0);
         ctx.fill_rect(
-            Rect::new(px + 12.0, py + 66.0, pw - 24.0, 10.0),
+            Rect::new(px + pad_x, nitro_y, bar_w, 10.0),
             Color::rgba(26, 40, 62, 230),
         );
         ctx.fill_rect(
-            Rect::new(px + 12.0, py + 66.0, (pw - 24.0) * nitro_frac, 10.0),
+            Rect::new(px + pad_x, nitro_y, bar_w * nitro_frac, 10.0),
             Color::rgba(42, 224, 255, 255),
         );
         ctx.draw_text(
-            Point::new(px + 16.0, py + 64.0),
+            Point::new(px + pad_x + 4.0, nitro_y - 1.0),
             HUD_LABEL_NITRO.to_string(),
-            9.0,
+            8.5,
             Color::rgba(255, 255, 255, 255),
         );
         let hp_frac: f32 = (v.get_health() / v.get_max_health().max(1.0)).clamp(0.0, 1.0);
         ctx.fill_rect(
-            Rect::new(px + 12.0, py + 82.0, pw - 24.0, 8.0),
+            Rect::new(px + pad_x, hp_y, bar_w, 8.0),
             Color::rgba(40, 30, 30, 230),
         );
         ctx.fill_rect(
-            Rect::new(px + 12.0, py + 82.0, (pw - 24.0) * hp_frac, 8.0),
+            Rect::new(px + pad_x, hp_y, bar_w * hp_frac, 8.0),
             Color::rgba(245, 158, 46, 255),
         );
     }
 
-    /// Draws the top-center active mission title, objective, and countdown timer.
+    /// Draws the top-center active mission title, objective, and countdown timer inside `bounds`.
     ///
     /// # Arguments
     ///
     /// - `&mut GameRenderContext<'_>` - Active render context.
     /// - `ActiveMission` - Active mission data.
-    /// - `f32` - Viewport width.
-    /// - `f32` - Effective top safe-area inset.
-    fn draw_mission_banner(
-        ctx: &mut GameRenderContext<'_>,
-        m: ActiveMission,
-        vp_w: f32,
-        safe_top: f32,
-    ) {
-        let bw: f32 = (vp_w - 24.0).clamp(180.0, 460.0);
-        let bx: f32 = (vp_w - bw) * 0.5;
-        let by: f32 = safe_top + if vp_w < 860.0 { 190.0 } else { 16.0 };
+    /// - `Rect` - Non-overlapping mission banner bounding rectangle.
+    fn draw_mission_banner(ctx: &mut GameRenderContext<'_>, m: ActiveMission, bounds: Rect) {
+        let bx: f32 = bounds.get_x();
+        let by: f32 = bounds.get_y();
+        let bw: f32 = bounds.get_width();
         ctx.fill_rect(Rect::new(bx, by, bw, 56.0), Color::rgba(20, 12, 38, 224));
         let title_line: String = format!(
             "{}  ({}/{})  {:.0}s",
@@ -1956,16 +2681,18 @@ impl GtaHudRenderer {
             m.get_checkpoints_total(),
             m.get_time_left()
         );
+        let t_sz: f32 = Self::fit_text_size(&title_line, (bw - 24.0).max(80.0), 14.0, 10.0);
         ctx.draw_text(
-            Point::new(bx + 14.0, by + 6.0),
+            Point::new(bx + 12.0, by + 6.0),
             title_line,
-            14.0,
+            t_sz,
             Color::rgba(255, 86, 198, 255),
         );
+        let obj_sz: f32 = Self::fit_text_size(m.get_objective(), (bw - 24.0).max(80.0), 12.0, 9.0);
         ctx.draw_text(
-            Point::new(bx + 14.0, by + 28.0),
+            Point::new(bx + 12.0, by + 28.0),
             m.get_objective().to_string(),
-            12.0,
+            obj_sz,
             Color::rgba(240, 245, 255, 240),
         );
     }
@@ -1980,7 +2707,7 @@ impl GtaHudRenderer {
         let st: RenderStats = snap.get_stats();
         let p: [f32; 3] = snap.get_player_pos();
         let ry: f32 = snap.get_safe_top() + 16.0;
-        let dw: f32 = (snap.get_vp_w() - 24.0).clamp(220.0, 360.0);
+        let dw: f32 = Self::fit_panel_width(snap.get_vp_w(), 24.0, 180.0, 360.0);
         ctx.fill_rect(Rect::new(12.0, ry, dw, 92.0), Color::rgba(10, 16, 26, 218));
         let l1: String = format!(
             "FPS: {:.0}  |  Tris: {}  |  Batches: {}",
@@ -2029,9 +2756,9 @@ impl GtaHudRenderer {
     /// - `&mut GameRenderContext<'_>` - Active render context.
     /// - `&HudSnapshot` - Current HUD state.
     fn draw_console(ctx: &mut GameRenderContext<'_>, snap: &HudSnapshot) {
-        let cw: f32 = 560.0;
+        let cw: f32 = Self::fit_panel_width(snap.get_vp_w(), 24.0, 180.0, 560.0);
         let cx: f32 = (snap.get_vp_w() - cw) * 0.5;
-        let cy: f32 = snap.get_vp_h() - 140.0;
+        let cy: f32 = (snap.get_vp_h() - 140.0 - snap.get_safe_bottom()).max(24.0);
         ctx.fill_rect(Rect::new(cx, cy, cw, 54.0), Color::rgba(10, 16, 30, 240));
         let line: String = format!("/{}", snap.get_console_text());
         ctx.draw_text(
@@ -2040,10 +2767,11 @@ impl GtaHudRenderer {
             16.0,
             Color::rgba(72, 250, 224, 255),
         );
+        let hint_sz: f32 = Self::fit_text_size(HUD_CONSOLE_HINT, (cw - 28.0).max(80.0), 11.0, 8.5);
         ctx.draw_text(
             Point::new(cx + 14.0, cy + 32.0),
             HUD_CONSOLE_HINT.to_string(),
-            11.0,
+            hint_sz,
             Color::rgba(192, 198, 220, 230),
         );
     }
@@ -2057,8 +2785,8 @@ impl GtaHudRenderer {
     /// - `f32` - Viewport height.
     fn draw_help_modal(ctx: &mut GameRenderContext<'_>, vp_w: f32, vp_h: f32) {
         ctx.fill_rect(Rect::new(0.0, 0.0, vp_w, vp_h), Color::rgba(6, 10, 20, 168));
-        let mw: f32 = (vp_w - 24.0).clamp(260.0, 740.0);
-        let mh: f32 = 256.0;
+        let mw: f32 = Self::fit_panel_width(vp_w, 24.0, 220.0, 740.0);
+        let mh: f32 = Self::safe_clamp_f32(vp_h - 24.0, 200.0, 256.0);
         let mx: f32 = (vp_w - mw) * 0.5;
         let my: f32 = (vp_h - mh) * 0.5;
         let white: Color = Color::rgba(255, 255, 255, 255);
@@ -2067,47 +2795,31 @@ impl GtaHudRenderer {
             Color::rgba(245, 62, 184, 230),
         );
         ctx.fill_rect(Rect::new(mx, my, mw, mh), Color::rgba(12, 18, 36, 246));
+        let max_line_w: f32 = (mw - 36.0).max(80.0);
+        let title_sz: f32 = Self::fit_text_size(HUD_TITLE_HELP, max_line_w, 17.5, 11.0);
         ctx.draw_text(
-            Point::new(mx + 20.0, my + 16.0),
+            Point::new(mx + 18.0, my + 14.0),
             HUD_TITLE_HELP.to_string(),
-            17.5,
+            title_sz,
             Color::rgba(62, 240, 255, 255),
         );
-        ctx.draw_text(
-            Point::new(mx + 20.0, my + 52.0),
-            HELP_LINE_MOVE.to_string(),
-            12.0,
-            white,
-        );
-        ctx.draw_text(
-            Point::new(mx + 20.0, my + 80.0),
-            HELP_LINE_ACTION.to_string(),
-            12.0,
-            white,
-        );
-        ctx.draw_text(
-            Point::new(mx + 20.0, my + 108.0),
-            HELP_LINE_COMBAT.to_string(),
-            12.0,
-            white,
-        );
-        ctx.draw_text(
-            Point::new(mx + 20.0, my + 136.0),
-            HELP_LINE_WORLD.to_string(),
-            12.0,
-            white,
-        );
-        ctx.draw_text(
-            Point::new(mx + 20.0, my + 168.0),
-            HELP_LINE_CMDS.to_string(),
-            11.0,
-            Color::rgba(255, 214, 86, 255),
-        );
-        ctx.draw_text(
-            Point::new(mx + 20.0, my + 198.0),
-            HELP_LINE_SLASH.to_string(),
-            11.0,
-            Color::rgba(116, 245, 212, 245),
-        );
+        let row_step: f32 = ((mh - 56.0) / 6.0).clamp(22.0, 30.0);
+        let lines: [(&str, Color, f32); 6] = [
+            (HELP_LINE_MOVE, white, 12.0),
+            (HELP_LINE_ACTION, white, 12.0),
+            (HELP_LINE_COMBAT, white, 12.0),
+            (HELP_LINE_WORLD, white, 12.0),
+            (HELP_LINE_CMDS, Color::rgba(255, 214, 86, 255), 11.0),
+            (HELP_LINE_SLASH, Color::rgba(116, 245, 212, 245), 11.0),
+        ];
+        for (i, (text, col, pref_sz)) in lines.iter().enumerate() {
+            let sz: f32 = Self::fit_text_size(text, max_line_w, *pref_sz, 7.5);
+            ctx.draw_text(
+                Point::new(mx + 18.0, my + 46.0 + i as f32 * row_step),
+                (*text).to_string(),
+                sz,
+                *col,
+            );
+        }
     }
 }

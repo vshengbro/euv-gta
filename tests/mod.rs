@@ -2,6 +2,8 @@
 mod cheat;
 #[path = "game/fn.rs"]
 mod game;
+#[path = "mobile/fn.rs"]
+mod mobile;
 #[path = "save/fn.rs"]
 mod save;
 #[path = "stress/fn.rs"]

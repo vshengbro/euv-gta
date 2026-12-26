@@ -63,3 +63,4 @@ pub(crate) const TOAST_CHEAT_HEAL: &str = "CHEAT: Full Health & Armor Restored";
 pub(crate) const TOAST_CHEAT_WEAPONS: &str = "CHEAT: All 12 Weapons & Full Ammo Granted";
 pub(crate) const TOAST_CHEAT_CASH: &str = "CHEAT: +$250,000 Added to Wallet";
 pub(crate) const TOAST_CHEAT_REPAIR: &str = "CHEAT: Vehicle Repaired & Super Boosted!";
+pub(crate) const IS_NATIVE_MOBILE_OS: bool = cfg!(any(target_os = "ios", target_os = "android"));

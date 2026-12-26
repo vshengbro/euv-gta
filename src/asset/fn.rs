@@ -182,7 +182,7 @@ fn pack_unit_box(
     ];
     let uvs: [[f32; 2]; 4] = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
     for (nrm, corners) in faces {
-        let local_base: u32 = verts.len() as u32 - base_vertex;
+        let local_base: u32 = verts.len() as u32;
         let enc_n: [i16; 2] = encode_octahedral_i16(nrm);
         let enc_t: [i16; 2] = encode_octahedral_i16(ortho_tangent(nrm));
         for i in 0..4_usize {
@@ -205,10 +205,11 @@ fn pack_unit_box(
             local_base + 3,
         ]);
     }
+    let _: u32 = base_vertex;
     let slice: PackedSubMesh = PackedSubMesh::new(
         ENTITY_MAT_INDEX,
         false,
-        base_vertex,
+        0,
         index_start,
         (inds.len() as u32) - index_start,
     );
@@ -400,7 +401,11 @@ fn pack_blender_glb(
             skin_vertices.push(quantize_mesh_skin(influences.get(vertex_index)));
         }
         for tri in src_i {
-            inds.extend_from_slice(tri);
+            inds.extend_from_slice(&[
+                base_vertex + tri[0],
+                base_vertex + tri[1],
+                base_vertex + tri[2],
+            ]);
         }
         let mat_ref: Option<&PrincipledMaterial3D> = m
             .try_get_material_index()
@@ -421,7 +426,7 @@ fn pack_blender_glb(
         slices.push(PackedSubMesh::new(
             mat_idx,
             is_translucent,
-            base_vertex,
+            0,
             index_start,
             (src_i.len() * 3) as u32,
         ));
@@ -616,12 +621,14 @@ fn pack_multipart_prototype(
                 skin_vertices.len() + bv.len(),
                 QuantizedSkinVertex3D::default(),
             );
-            inds.extend_from_slice(&bi);
+            for &idx in &bi {
+                inds.push(base_vertex + idx);
+            }
             total_tris += bi.len() / 3;
             slices.push(PackedSubMesh::new(
                 mat.index() as u32,
                 mat.is_translucent(),
-                base_vertex,
+                0,
                 index_start,
                 count,
             ));
@@ -1049,12 +1056,14 @@ pub(crate) fn build_asset_mesh_library(city: &CityWorld) -> AssetMeshLibrary {
                 skin_vertices.len() + bv.len(),
                 QuantizedSkinVertex3D::default(),
             );
-            inds.extend_from_slice(&bi);
+            for &idx in &bi {
+                inds.push(base_vertex + idx);
+            }
             static_triangles += bi.len() / 3;
             static_slices.push(PackedSubMesh::new(
                 mat.index() as u32,
                 mat.is_translucent(),
-                base_vertex,
+                0,
                 index_start,
                 count,
             ));

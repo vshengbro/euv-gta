@@ -232,7 +232,34 @@ pub(crate) fn build_view_proj(
     mat4_mul(p, v)
 }
 
-/// Computes clamped 3D render target dimensions respecting per-platform and quality-preset pixel budgets.
+/// Computes Hor+ compensated vertical FOV in degrees so portrait aspect ratios preserve PC-like horizontal framing.
+///
+/// # Arguments
+///
+/// - `f32` - Requested landscape vertical field of view in degrees.
+/// - `f32` - Active viewport aspect ratio (`width / height`).
+///
+/// # Returns
+///
+/// - `f32` - Effective vertical field of view in degrees (`45.0..=112.0`).
+pub(crate) fn compute_effective_fov_deg(base_fov_deg: f32, aspect: f32) -> f32 {
+    let clamped_base: f32 = base_fov_deg.clamp(RENDER_MIN_FOV_DEG, RENDER_MAX_LANDSCAPE_FOV_DEG);
+    let safe_aspect: f32 = if aspect.is_finite() {
+        aspect.max(0.25)
+    } else {
+        1.0
+    };
+    if safe_aspect >= 1.0 {
+        return clamped_base;
+    }
+    let half_y_tan: f32 = (clamped_base.to_radians() * 0.5).tan();
+    let comp_rad: f32 = 2.0 * (half_y_tan / safe_aspect).atan();
+    comp_rad
+        .to_degrees()
+        .clamp(clamped_base, RENDER_MAX_PORTRAIT_FOV_DEG)
+}
+
+/// Computes clamped 3D render target dimensions respecting DPR, quality presets, and pixel budgets without crippling mobile web viewports.
 ///
 /// # Arguments
 ///
@@ -250,38 +277,30 @@ pub(crate) fn resolve_render_target_dims(
     scale: f32,
     quality: GraphicsQuality,
 ) -> (u32, u32) {
-    let quality_cap: f32 = quality.render_scale_cap();
-    let is_mobile: bool =
-        cfg!(any(target_os = "ios", target_os = "android")) || vp_w.min(vp_h) < 600.0;
-    let (w, h): (f32, f32) = if is_mobile {
-        let eff_scale: f32 = scale.min(MOBILE_MAX_RENDER_SCALE).min(quality_cap);
-        let raw_w: f32 = (vp_w * eff_scale).max(64.0);
-        let raw_h: f32 = (vp_h * eff_scale).max(64.0);
+    let safe_w: f32 = vp_w.max(64.0);
+    let safe_h: f32 = vp_h.max(64.0);
+    let safe_scale: f32 = if scale.is_finite() && scale > 0.0 {
+        scale.clamp(0.5, 4.0)
+    } else {
+        1.0
+    };
+    let base_quality_cap: f32 = quality.render_scale_cap();
+    let quality_cap: f32 = if safe_scale >= 2.5 && (safe_w * safe_h) <= COMPACT_HIDPI_AREA_THRESHOLD
+    {
+        (base_quality_cap * COMPACT_HIDPI_SCALE_BOOST).min(WEB_MAX_RENDER_SCALE)
+    } else {
+        base_quality_cap
+    };
+    let eff_scale: f32 = safe_scale.min(WEB_MAX_RENDER_SCALE).min(quality_cap);
+    let raw_w: f32 = (safe_w * eff_scale).max(64.0);
+    let raw_h: f32 = (safe_h * eff_scale).max(64.0);
+    let (w, h): (f32, f32) = {
         let pixels: f32 = raw_w * raw_h;
-        if pixels > MOBILE_MAX_RENDER_PIXELS {
-            let ratio: f32 = (MOBILE_MAX_RENDER_PIXELS / pixels).sqrt();
+        if pixels > WEB_MAX_RENDER_PIXELS {
+            let ratio: f32 = (WEB_MAX_RENDER_PIXELS / pixels).sqrt();
             (raw_w * ratio, raw_h * ratio)
         } else {
             (raw_w, raw_h)
-        }
-    } else {
-        #[cfg(target_arch = "wasm32")]
-        {
-            let eff_scale: f32 = scale.min(WASM_MAX_RENDER_SCALE).min(quality_cap);
-            let raw_w: f32 = (vp_w * eff_scale).max(64.0);
-            let raw_h: f32 = (vp_h * eff_scale).max(64.0);
-            let pixels: f32 = raw_w * raw_h;
-            if pixels > WASM_MAX_RENDER_PIXELS {
-                let ratio: f32 = (WASM_MAX_RENDER_PIXELS / pixels).sqrt();
-                (raw_w * ratio, raw_h * ratio)
-            } else {
-                (raw_w, raw_h)
-            }
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let eff_scale: f32 = scale.min(NATIVE_MAX_RENDER_SCALE).min(quality_cap);
-            ((vp_w * eff_scale).max(64.0), (vp_h * eff_scale).max(64.0))
         }
     };
     let target_w: u32 = (w.round() as u32).clamp(64, 16384);

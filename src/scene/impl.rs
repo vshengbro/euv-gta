@@ -136,7 +136,7 @@ impl ViceScene {
     ///
     /// - `bool` - `true` on mobile OS targets or compact phone/tablet widths (`< 920px`).
     pub fn is_mobile_controls(vp_w: f32) -> bool {
-        cfg!(any(target_os = "ios", target_os = "android")) || vp_w < 920.0
+        IS_NATIVE_MOBILE_OS || vp_w < 920.0
     }
 
     /// Binds the live OS or browser safe-area signal so top HUD elements avoid system status bars.
@@ -148,7 +148,30 @@ impl ViceScene {
         self.set_safe_area_signal(Some(sig));
     }
 
-    /// Computes effective top safe-area inset in logical points, applying mobile minimums when OS reports zero.
+    /// Returns whether desktop pointer lock should be requested for `vp_w`.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Active viewport width in logical points.
+    ///
+    /// # Returns
+    ///
+    /// - `bool` - `true` only on non-mobile viewports where mouse-look pointer lock is intended.
+    pub fn should_lock_pointer_for_viewport(vp_w: f32) -> bool {
+        !Self::is_mobile_controls(vp_w)
+    }
+
+    /// Locks pointer capture only when running in desktop mouse-look mode, keeping touch devices unlocked.
+    fn lock_pointer_if_desktop(&mut self) {
+        let [vp_w, _]: [f32; 2] = self.get_last_vp();
+        if Self::should_lock_pointer_for_viewport(vp_w) {
+            self.get_mut_input_tracker().lock_pointer();
+        } else {
+            self.get_mut_input_tracker().unlock_pointer();
+        }
+    }
+
+    /// Computes effective top safe-area inset in logical points, respecting real browser insets without fake web floors.
     ///
     /// # Arguments
     ///
@@ -165,14 +188,43 @@ impl ViceScene {
             .map(|sig: &Signal<SafeAreaInsets>| sig.get_untracked().get_top())
             .filter(|v: &f32| v.is_finite() && *v > 0.0)
             .unwrap_or(0.0);
-        let floor: f32 = if vp_h > vp_w && vp_w < 920.0 {
-            48.0
-        } else if vp_w >= vp_h && vp_h < 540.0 {
-            28.0
+        let floor: f32 = if IS_NATIVE_MOBILE_OS {
+            if vp_h > vp_w && vp_w < 920.0 {
+                48.0
+            } else if vp_w >= vp_h && vp_h < 540.0 {
+                28.0
+            } else {
+                0.0
+            }
         } else {
             0.0
         };
         live.max(floor).min((vp_h.max(240.0) * 0.16).max(0.0))
+    }
+
+    /// Computes effective bottom safe-area inset in logical points, respecting real browser insets without fake web floors.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Viewport width in logical points.
+    /// - `f32` - Viewport height in logical points.
+    ///
+    /// # Returns
+    ///
+    /// - `f32` - Sanitized bottom inset clamped to 14% of viewport height.
+    pub fn effective_safe_bottom(&self, vp_w: f32, vp_h: f32) -> f32 {
+        let live: f32 = self
+            .try_get_safe_area_signal()
+            .as_ref()
+            .map(|sig: &Signal<SafeAreaInsets>| sig.get_untracked().get_bottom())
+            .filter(|v: &f32| v.is_finite() && *v > 0.0)
+            .unwrap_or(0.0);
+        let floor: f32 = if IS_NATIVE_MOBILE_OS && vp_h > vp_w && vp_w < 920.0 {
+            34.0
+        } else {
+            0.0
+        };
+        live.max(floor).min((vp_h.max(240.0) * 0.14).max(0.0))
     }
 
     /// Captures the current live simulation state into a versioned [`SaveSlotData`] snapshot.
@@ -293,7 +345,7 @@ impl ViceScene {
         self.get_mut_npcs().clear_wanted();
         self.set_active_modal(MenuModal::None);
         self.set_phase(GamePhase::Playing);
-        self.get_mut_input_tracker().lock_pointer();
+        self.lock_pointer_if_desktop();
         self.get_audio().play(SoundEvent::CashChime);
         self.show_toast(format!(
             "Loaded Slot {} - {} ({})",
@@ -420,7 +472,7 @@ impl ViceScene {
         self.set_active_vehicle(None);
         self.set_active_modal(MenuModal::None);
         self.set_phase(GamePhase::Playing);
-        self.get_mut_input_tracker().lock_pointer();
+        self.lock_pointer_if_desktop();
         self.get_audio().play(SoundEvent::CashChime);
         self.show_toast(format!(
             "{} deployed to {} ({})",
@@ -1105,14 +1157,12 @@ impl ViceScene {
                 } else if input.is_button_just_pressed(PointerButton::Primary) {
                     let p: Point = input.get_pointer_position();
                     let [vp_w, vp_h]: [f32; 2] = self.get_last_vp();
-                    let mw: f32 = (vp_w - 32.0).clamp(320.0, 540.0);
-                    let mh: f32 = 436.0;
-                    let mx: f32 = (vp_w - mw) * 0.5;
-                    let my: f32 = (vp_h - mh) * 0.5;
-                    if p.get_x() >= mx + 22.0 && p.get_x() <= mx + mw - 22.0 {
-                        let rel_y: f32 = p.get_y() - (my + 56.0);
+                    let (mx, _my, mw, _mh, rows_y, row_pitch): (f32, f32, f32, f32, f32, f32) =
+                        GtaHudRenderer::settings_modal_metrics(vp_w, vp_h);
+                    if p.get_x() >= mx + 20.0 && p.get_x() <= mx + mw - 20.0 {
+                        let rel_y: f32 = p.get_y() - rows_y;
                         if rel_y >= 0.0 {
-                            let row: usize = (rel_y / 33.0) as usize;
+                            let row: usize = (rel_y / row_pitch) as usize;
                             if row < SETTINGS_ROW_COUNT {
                                 self.set_settings_cursor(row);
                                 let delta: i32 = if p.get_x() < mx + mw * 0.68 { -1 } else { 1 };
@@ -1146,14 +1196,12 @@ impl ViceScene {
                 } else if input.is_button_just_pressed(PointerButton::Primary) {
                     let p: Point = input.get_pointer_position();
                     let [vp_w, vp_h]: [f32; 2] = self.get_last_vp();
-                    let mw: f32 = (vp_w - 32.0).clamp(320.0, 560.0);
-                    let mh: f32 = 380.0;
-                    let mx: f32 = (vp_w - mw) * 0.5;
-                    let my: f32 = (vp_h - mh) * 0.5;
-                    if p.get_x() >= mx + 22.0 && p.get_x() <= mx + mw - 22.0 {
-                        let rel_y: f32 = p.get_y() - (my + 60.0);
+                    let (mx, _my, mw, _mh, rows_y, row_pitch): (f32, f32, f32, f32, f32, f32) =
+                        GtaHudRenderer::save_slots_modal_metrics(vp_w, vp_h);
+                    if p.get_x() >= mx + 20.0 && p.get_x() <= mx + mw - 20.0 {
+                        let rel_y: f32 = p.get_y() - rows_y;
                         if rel_y >= 0.0 {
-                            let row: usize = (rel_y / 68.0) as usize;
+                            let row: usize = (rel_y / row_pitch) as usize;
                             if row < SAVE_SLOT_COUNT {
                                 self.set_save_cursor(row);
                                 let occupied: bool = self.get_save_summaries()[row].get_occupied();
@@ -1460,57 +1508,44 @@ impl ViceScene {
             let px: f32 = p.get_x();
             let py: f32 = p.get_y();
             let [vp_w, vp_h]: [f32; 2] = self.get_last_vp();
-            let compact: bool = vp_w < 540.0;
-            let card_x: f32 = if compact { 12.0 } else { 44.0 };
-            let card_y: f32 =
-                self.effective_safe_top(vp_w, vp_h) + if compact { 14.0 } else { 36.0 };
-            let card_w: f32 = (vp_w - card_x * 2.0).clamp(260.0, 448.0);
-            if px >= card_x + 24.0 && px <= card_x + card_w - 24.0 {
-                let mut cur_y: f32 = card_y + 84.0;
-                if has_continue {
-                    if (cur_y..=cur_y + 44.0).contains(&py) {
-                        let _: bool = self.continue_latest_save();
-                        return;
-                    }
-                    cur_y += 54.0;
-                }
-                if (cur_y..=cur_y + 46.0).contains(&py) {
-                    self.start_from_lobby();
-                    return;
-                }
-                cur_y += 58.0;
-                if (cur_y..=cur_y + 78.0).contains(&py) {
-                    self.cycle_protagonist();
-                    return;
-                }
-                cur_y += 88.0;
-                if (cur_y..=cur_y + 56.0).contains(&py) {
-                    self.cycle_district();
-                    return;
-                }
-                cur_y += 66.0;
-                if (cur_y..=cur_y + 56.0).contains(&py) {
-                    self.cycle_weather();
-                    return;
-                }
-                cur_y += 68.0;
-                if (cur_y..=cur_y + 36.0).contains(&py) {
-                    let sub_w: f32 = (card_w - 64.0) / 3.0;
-                    let rel_x: f32 = px - (card_x + 24.0);
-                    let col: usize = (rel_x / (sub_w + 8.0)) as usize;
-                    match col {
-                        0 => {
-                            self.set_save_summaries(self.get_storage().slot_summaries());
-                            self.set_active_modal(MenuModal::SaveSlots);
-                        }
-                        1 => {
-                            self.set_active_modal(MenuModal::Settings);
-                        }
-                        _ => {
-                            self.set_active_modal(MenuModal::Controls);
-                        }
-                    }
-                }
+            let layout: LobbyLayout = GtaHudRenderer::lobby_layout(
+                vp_w,
+                vp_h,
+                self.effective_safe_top(vp_w, vp_h),
+                self.effective_safe_bottom(vp_w, vp_h),
+                has_continue,
+                Self::is_mobile_controls(vp_w),
+            );
+            if let Some(cont_r) = layout.get_continue_rect()
+                && GtaHudRenderer::rect_contains(cont_r, px, py)
+            {
+                let _: bool = self.continue_latest_save();
+                return;
+            }
+            if GtaHudRenderer::rect_contains(layout.get_play_rect(), px, py) {
+                self.start_from_lobby();
+                return;
+            }
+            if GtaHudRenderer::rect_contains(layout.get_protagonist_rect(), px, py) {
+                self.cycle_protagonist();
+                return;
+            }
+            if GtaHudRenderer::rect_contains(layout.get_district_rect(), px, py) {
+                self.cycle_district();
+                return;
+            }
+            if GtaHudRenderer::rect_contains(layout.get_weather_rect(), px, py) {
+                self.cycle_weather();
+                return;
+            }
+            let sub_rects: [Rect; 3] = layout.get_sub_rects();
+            if GtaHudRenderer::rect_contains(sub_rects[0], px, py) {
+                self.set_save_summaries(self.get_storage().slot_summaries());
+                self.set_active_modal(MenuModal::SaveSlots);
+            } else if GtaHudRenderer::rect_contains(sub_rects[1], px, py) {
+                self.set_active_modal(MenuModal::Settings);
+            } else if GtaHudRenderer::rect_contains(sub_rects[2], px, py) {
+                self.set_active_modal(MenuModal::Controls);
             }
         }
     }
@@ -1526,7 +1561,7 @@ impl ViceScene {
         }
         if input.is_key_just_pressed(KeyCode::Escape) || input.is_key_just_pressed(KeyCode::Enter) {
             self.set_phase(GamePhase::Playing);
-            self.get_mut_input_tracker().lock_pointer();
+            self.lock_pointer_if_desktop();
             return;
         }
         if GtaInputTracker::is_char_just_pressed(input, 'l') {
@@ -1561,18 +1596,16 @@ impl ViceScene {
         if input.is_button_just_pressed(PointerButton::Primary) {
             let p: Point = input.get_pointer_position();
             let [vp_w, vp_h]: [f32; 2] = self.get_last_vp();
-            let mw: f32 = (vp_w - 24.0).clamp(240.0, 440.0);
-            let mh: f32 = 434.0;
-            let mx: f32 = (vp_w - mw) * 0.5;
-            let my: f32 = (vp_h - mh) * 0.5;
-            if p.get_x() >= mx + 24.0 && p.get_x() <= mx + mw - 24.0 {
-                let rel_y: f32 = p.get_y() - (my + 62.0);
+            let (mx, _my, mw, _mh, rows_y, row_pitch): (f32, f32, f32, f32, f32, f32) =
+                GtaHudRenderer::pause_modal_metrics(vp_w, vp_h);
+            if p.get_x() >= mx + 20.0 && p.get_x() <= mx + mw - 20.0 {
+                let rel_y: f32 = p.get_y() - rows_y;
                 if rel_y >= 0.0 {
-                    let row: usize = (rel_y / 48.0) as usize;
+                    let row: usize = (rel_y / row_pitch) as usize;
                     match row {
                         0 => {
                             self.set_phase(GamePhase::Playing);
-                            self.get_mut_input_tracker().lock_pointer();
+                            self.lock_pointer_if_desktop();
                         }
                         1 => {
                             self.set_save_summaries(self.get_storage().slot_summaries());
@@ -2274,28 +2307,30 @@ impl GameScene for ViceScene {
         self.set_touch_fire_down(false);
         self.set_touch_brake_down(false);
         if mobile_touch && !self.get_console_open() && !wheel_open {
+            if self.get_input_tracker().get_pointer_locked() {
+                self.get_mut_input_tracker().unlock_pointer();
+            }
             let ptr: Point = input.get_pointer_position();
             let px: f32 = ptr.get_x();
             let py: f32 = ptr.get_y();
             let down: bool = input.is_button_down(PointerButton::Primary);
             let just: bool = input.is_button_just_pressed(PointerButton::Primary);
             let safe_top: f32 = self.effective_safe_top(vp_w, vp_h);
-            let bot_safe: f32 = if vp_h > vp_w && vp_w < 920.0 {
-                34.0
-            } else {
-                0.0
-            };
-            let bs: f32 = 52.0;
-            let gap: f32 = 10.0;
-            let rx: f32 = vp_w - 14.0 - bs;
-            let by: f32 = vp_h - 24.0 - bot_safe - bs;
-            let in_pause: bool =
-                (12.0..=52.0).contains(&px) && (safe_top + 16.0..=safe_top + 56.0).contains(&py);
-            let in_bot_r: bool = (rx..=rx + bs).contains(&px) && (by..=by + bs).contains(&py);
-            let in_car: bool =
-                (rx - bs - gap..=rx - gap).contains(&px) && (by..=by + bs).contains(&py);
+            let safe_bottom: f32 = self.effective_safe_bottom(vp_w, vp_h);
+            let hud_layout: GameplayHudLayout = GtaHudRenderer::gameplay_hud_layout(
+                vp_w,
+                vp_h,
+                safe_top,
+                safe_bottom,
+                true,
+                self.get_cheats().active_cheat_count() > 0,
+            );
+            let in_pause: bool = GtaHudRenderer::rect_contains(hud_layout.get_pause_rect(), px, py);
+            let in_bot_r: bool =
+                GtaHudRenderer::rect_contains(hud_layout.get_btn_fire_rect(), px, py);
+            let in_car: bool = GtaHudRenderer::rect_contains(hud_layout.get_btn_car_rect(), px, py);
             let in_top_r: bool =
-                (rx..=rx + bs).contains(&px) && (by - bs - gap..=by - gap).contains(&py);
+                GtaHudRenderer::rect_contains(hud_layout.get_btn_jump_rect(), px, py);
             if just && in_pause {
                 self.set_phase(GamePhase::Paused);
                 self.get_mut_input_tracker().unlock_pointer();
@@ -2318,7 +2353,22 @@ impl GameScene for ViceScene {
                     self.set_touch_brake_down(true);
                 }
             } else if just {
-                if px < vp_w * 0.5 {
+                let [jcx, jcy]: [f32; 2] = hud_layout.get_joystick_center();
+                let jrad: f32 = hud_layout.get_joystick_radius().max(38.0);
+                let dist_to_pad: f32 = ((px - jcx).powi(2) + (py - jcy).powi(2)).sqrt();
+                if dist_to_pad <= jrad * 1.45 {
+                    self.set_touch_move_active(true);
+                    self.set_touch_move_origin([jcx, jcy]);
+                    let mut vx: f32 = (px - jcx) / jrad;
+                    let mut vy: f32 = (py - jcy) / jrad;
+                    let len: f32 = (vx * vx + vy * vy).sqrt();
+                    if len > 1.0 {
+                        vx /= len;
+                        vy /= len;
+                    }
+                    self.set_touch_move_vec([vx, vy]);
+                    self.set_touch_look_active(false);
+                } else if px < vp_w * 0.5 {
                     self.set_touch_move_active(true);
                     self.set_touch_move_origin([px, py]);
                     self.set_touch_move_vec([0.0, 0.0]);
@@ -2334,8 +2384,9 @@ impl GameScene for ViceScene {
                 self.set_touch_look_active(false);
             } else if self.get_touch_move_active() {
                 let [ox, oy]: [f32; 2] = self.get_touch_move_origin();
-                let mut vx: f32 = (px - ox) / 46.0;
-                let mut vy: f32 = (py - oy) / 46.0;
+                let jrad: f32 = hud_layout.get_joystick_radius().max(38.0);
+                let mut vx: f32 = (px - ox) / jrad;
+                let mut vy: f32 = (py - oy) / jrad;
                 let len: f32 = (vx * vx + vy * vy).sqrt();
                 if len > 1.0 {
                     vx /= len;
@@ -2918,6 +2969,7 @@ impl GameScene for ViceScene {
         };
         let district_name: &'static str = self.get_city().district_at(pp[0], pp[2]).name();
         let safe_top: f32 = self.effective_safe_top(vp_w, vp_h);
+        let safe_bottom: f32 = self.effective_safe_bottom(vp_w, vp_h);
         let radio_idx: usize = (self.get_radio_station() as usize) % RADIO_STATIONS.len();
         let trainer_items: Vec<CheatTrainerItem> = if self.get_cheats().get_trainer_open() {
             self.get_cheats().current_tab_items()
@@ -2933,6 +2985,7 @@ impl GameScene for ViceScene {
             vp_w,
             vp_h,
             safe_top,
+            safe_bottom,
             player_pos: pp,
             player_yaw: self.get_player_yaw(),
             health: self.get_player_health(),

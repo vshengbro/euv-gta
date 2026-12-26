@@ -78,6 +78,10 @@ use std::{
     slice::from_raw_parts_mut,
 };
 
+#[cfg(target_arch = "wasm32")]
+use euv::{
+    self, KeyEvent, Modifiers, PointerDevice, ViewportMetrics, WebPlatform, WindowEvent, WindowId,
+};
 use euv::{
     AlphaMode3D, App, AppConfig, AppMode, Color, DirectGpuScenePass, FlexFactor, FrameStats,
     GameEngineHost, GameRenderContext, GameScene, GpuMaterialData3D, GpuPackedLocalLight,
@@ -93,17 +97,12 @@ use euv::{
 #[cfg(not(target_arch = "wasm32"))]
 use euv::{DecodedRgbaImage, Framebuffer};
 #[cfg(target_arch = "wasm32")]
-use euv::{
-    KeyEvent, Modifiers, PointerDevice, PointerEvent, ViewportMetrics, WebPlatform, WindowEvent,
-    WindowId,
-};
-#[cfg(target_arch = "wasm32")]
 use js_sys::{Function, Reflect};
 use lombok_macros::*;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
 #[cfg(target_arch = "wasm32")]
 use web_sys::{
-    Document, DomRect, HtmlCanvasElement, KeyboardEvent, MouseEvent, Storage, WheelEvent, Window,
-    window,
+    CssStyleDeclaration, Document, DomRect, Event, EventTarget, HtmlCanvasElement, KeyboardEvent,
+    PointerEvent, Storage, WheelEvent, Window, window,
 };
